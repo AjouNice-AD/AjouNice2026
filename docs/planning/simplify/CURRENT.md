@@ -32,14 +32,20 @@ ObstacleSlowDown·ObstacleStop의 포팅 당시 단독 launch와 테스트까지
 
 추가 녹화한 세 번째 누적 주행은 204.86초에 A→B, 결승선, 충돌 0건, 필수 토픽 충족으로 통과했다. 세 토픽은 각각 정적 장애물 제약 2,201건, 회피 판단 2,201건, Cruise 선택 2,164건 기록됐다. 같은 녹화 구성의 마지막 확인은 `planner_logs/analysis/planning_simplify_runs/20261207T104331_426616_cumulative_04/`에서 진행한다.
 
-## 누적 검증 보류
+## 누적 검증 중 반복된 접촉
 
 네 번째 누적 주행은 68.21초에 같은 정적 물체 17441에 접촉했다. 전체 클린 빌드, 설치 검사와 첫 모듈·두 번째 모듈의 개별 검증은 통과했지만 누적 주행은 4회 중 1회만 완주해 연속 2회 조건을 충족하지 못했다.
 
 네 번째 run과 같은 녹화 구성의 통과 run을 비교했다. 실패 직전 4초 동안 접촉 위치에 가까운 객체가 예측 객체 토픽에 있었고, Cruise는 추정 객체를 `crossing_angle`로 제외했다. 비교한 샘플에서는 해당 위치 근처 StaticObstacleScene 제약도 나오지 않았다. 통과 run도 해당 위치에서 정적 제약이 없었고 Cruise는 `outside_low_velocity` 또는 `crossing_angle`로 제외했다. 같은 위치의 서로 다른 통과 결과를 설명할 수 있는 관측 차이로 자세·궤적 여유가 남아 있다. 삭제된 모듈은 대회에서 로드하지 않았으며 보존한 Planning 바이너리·실행 파라미터가 일치했으므로, 현재까지 두 삭제의 영향으로 좁혀진 항목은 없다. 상세 증거는 네 번째 run의 `contact_diagnostics.jsonl`에 있다.
 
-같은 029를 더 반복할지, 029는 실패 재현용으로 보관하고 합격 기준 시나리오를 교체할지는 사용자 결정에 따른다. 교체 후보 `full_source_mix_002`의 역사적 bag에서는 A→B route UUID, 충돌 0건·SUCCESS, 동일 종료선 정방향 통과 234.524초를 확인했다. 실제 기준 검증을 바꿀 경우 현재 설치본에서 A와 B의 Requester 검증 및 종료선 통과를 새로 두 번 확인한다. 후보 조사 증거는 `planner_logs/analysis/planning_simplify_20261207/alternative_029_runs.jsonl`에 있다.
+이 시점에는 029 재시도와 합격 시나리오 교체를 비교했다. 아래 최종 실행에는 원래의 029 기준을 유지했다. 교체 후보 `full_source_mix_002`의 역사적 bag에서는 A→B route UUID, 충돌 0건·SUCCESS, 동일 종료선 정방향 통과 234.524초를 확인했다. 실제 기준 검증을 바꿀 경우 현재 설치본에서 A와 B의 Requester 검증 및 종료선 통과를 새로 두 번 확인한다. 후보 조사 증거는 `planner_logs/analysis/planning_simplify_20261207/alternative_029_runs.jsonl`에 있다.
 
 실패 04와 통과 03의 기록된 BVP path·odom·StaticObstacleScene으로 Elastic Band → Path Optimizer만 별도 ROS master에서 재생했다. 접촉 또는 같은 위치를 지나기 전 4초를 각 40주기 같은 stamp로 비교했다. 물체의 추정 중심까지 경로선 최소 거리는 실패/통과에서 BVP 3.904/3.904 m, Elastic Band 3.902/3.903 m, Path Optimizer 2.047/2.183 m였다. 재생 PO와 원본 PO의 거리 차이 중앙값은 각각 0.008/0.026 m였다. 이 비교는 두 주행 모두 PO 단계에서 경로가 물체 중심에 가까워진 위치를 재현한다. 물체·차체 외형의 실제 간격이나 접촉 원인을 확정하는 검사는 아니다. 재생 입력·출력과 결과는 `planner_logs/analysis/planning_simplify_20261207/focused_029/`에 있다.
 
 사용자가 시작을 승인한 기준선은 MORAI 좌표 `(-58.25, -535.82)`, 통과 방향 `-151.4173°`, 반폭 `4.0 m`다. 과거 029의 Ego 위치로 같은 기준의 정방향 교차를 bag 기준 210.55초에 독립적으로 확인했다.
+
+## 최종 판정
+
+합격 기준은 029와 기존 결승선으로 유지했다. 같은 진단 녹화와 실행 설정으로 진행한 누적 05·06은 각각 209.63초와 212.42초에 Route A 검증 → Route B 검증 → 결승선을 충돌 없이 통과했다. 필수 토픽 누락, ROS FATAL, 기준판에 없던 ROS 오류 패턴은 없었다. 같은 누적 설치본의 전체 6회에는 앞서 기록한 물체 17441 접촉 3회와 완주 3회가 포함된다. 연속 완주 조건을 충족했으나 이 시나리오의 반복 접촉 자체는 남아 있다.
+
+두 주행은 `planner_logs/analysis/planning_simplify_runs/20261207T105407_834968_cumulative_05/`, `planner_logs/analysis/planning_simplify_runs/20261207T105951_267835_cumulative_06/`에 있다. 기준판과 누적 6회 전체 비교는 `planner_logs/analysis/planning_simplify_runs/cumulative_comparison.json`에 보존한다. 마지막 설치 확인에서 두 삭제 패키지·라이브러리 부재, 기준 대회 파라미터 일치, Parking 노드 두 개를 다시 확인했다. 검토한 다른 항목들은 [후보 목록](CANDIDATES.md)의 실행 의존성 또는 증거 범위를 근거로 보존하거나 보류한다.
