@@ -40,4 +40,6 @@ ObstacleSlowDown·ObstacleStop의 포팅 당시 단독 launch와 테스트까지
 
 같은 029를 더 반복할지, 029는 실패 재현용으로 보관하고 합격 기준 시나리오를 교체할지는 사용자 결정에 따른다. 교체 후보 `full_source_mix_002`의 역사적 bag에서는 A→B route UUID, 충돌 0건·SUCCESS, 동일 종료선 정방향 통과 234.524초를 확인했다. 실제 기준 검증을 바꿀 경우 현재 설치본에서 A와 B의 Requester 검증 및 종료선 통과를 새로 두 번 확인한다. 후보 조사 증거는 `planner_logs/analysis/planning_simplify_20261207/alternative_029_runs.jsonl`에 있다.
 
+실패 04와 통과 03의 기록된 BVP path·odom·StaticObstacleScene으로 Elastic Band → Path Optimizer만 별도 ROS master에서 재생했다. 접촉 또는 같은 위치를 지나기 전 4초를 각 40주기 같은 stamp로 비교했다. 물체의 추정 중심까지 경로선 최소 거리는 실패/통과에서 BVP 3.904/3.904 m, Elastic Band 3.902/3.903 m, Path Optimizer 2.047/2.183 m였다. 재생 PO와 원본 PO의 거리 차이 중앙값은 각각 0.008/0.026 m였다. 이 비교는 두 주행 모두 PO 단계에서 경로가 물체 중심에 가까워진 위치를 재현한다. 물체·차체 외형의 실제 간격이나 접촉 원인을 확정하는 검사는 아니다. 재생 입력·출력과 결과는 `planner_logs/analysis/planning_simplify_20261207/focused_029/`에 있다.
+
 사용자가 시작을 승인한 기준선은 MORAI 좌표 `(-58.25, -535.82)`, 통과 방향 `-151.4173°`, 반폭 `4.0 m`다. 과거 029의 Ego 위치로 같은 기준의 정방향 교차를 bag 기준 210.55초에 독립적으로 확인했다.
