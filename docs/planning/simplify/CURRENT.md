@@ -22,6 +22,8 @@
 
 후보 두 번째 주행 `planner_logs/analysis/planning_simplify_runs/20261207T092703_868623_limiter_02/`와 세 번째 주행 `planner_logs/analysis/planning_simplify_runs/20261207T093253_751138_limiter_03/`는 각각 207.72초, 211.79초에 A→B, 결승선, 충돌 0건, 필수 토픽 충족으로 통과했다. `limiter_01/comparison.json`에는 기준판에 없던 ROS 오류가 0건으로 기록됐다. 세 번째 주행에서 trajectory shift 및 첫 주기의 lateral jerk 검증 실패로 이전 궤적을 8회 재사용했다. 해당 7초간 최종 궤적과 제어 명령의 최대 관측 간격은 각각 0.201초, 0.022초였고 이후 완주했다. 구조와 실제 주행 결과를 대조해 이 삭제를 채택했다.
 
-다음은 BVP Template 패키지다. 해당 패키지에만 속한 설치 산출물을 전부 격리할 수 있는지 기존 install manifest를 확인했다. 제거 뒤 연결된 launch 패키지를 재빌드하고 같은 조건으로 주행을 확인한 뒤, 최종 누적 상태에서 전체 클린 빌드를 다시 수행한다.
+`699f6a0d`에 첫 삭제를 반영했다. BVP Template 후보는 패키지 전용 라이브러리, pkg-config, share, build/devel을 기존 install manifest로 확인해 격리했다. `tier4_planning_launch` 재빌드 뒤 대회 파라미터는 그대로이며 설치 감사에서 Planning 패키지 152개와 ELF 228개를 확인했다. 빌드 증거는 `planner_logs/analysis/planning_simplify_runs/template_scoped_install/`에 있다. 두 주행 `planner_logs/analysis/planning_simplify_runs/20261207T094114_639336_template_01/`와 `planner_logs/analysis/planning_simplify_runs/20261207T094702_614906_template_02/`는 각각 210.21초와 210.31초에 A→B, 결승선, 충돌 0건, 필수 토픽 충족으로 통과했다. 비교에서 새 ROS 오류가 없어서 Template 삭제를 채택했다. 채택된 두 변경의 누적 결과를 전체 클린 빌드로 다시 확인한다.
+
+ObstacleSlowDown·ObstacleStop의 포팅 당시 단독 launch와 테스트까지 보존할지는 사용자에게 확인 중이다. 이 답과 독립적인 BVP Template 검증은 계속 진행한다.
 
 사용자가 시작을 승인한 기준선은 MORAI 좌표 `(-58.25, -535.82)`, 통과 방향 `-151.4173°`, 반폭 `4.0 m`다. 과거 029의 Ego 위치로 같은 기준의 정방향 교차를 bag 기준 210.55초에 독립적으로 확인했다.

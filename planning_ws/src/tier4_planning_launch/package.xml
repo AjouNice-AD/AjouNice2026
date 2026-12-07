@@ -141,7 +141,6 @@
   <exec_depend>autoware_motion_velocity_out_of_lane_module</exec_depend>
   <exec_depend>autoware_behavior_velocity_traffic_light_module</exec_depend>
   <exec_depend>autoware_planning_validator_intersection_collision_checker</exec_depend>
-  <exec_depend>autoware_behavior_velocity_template_module</exec_depend>
   <exec_depend>autoware_behavior_path_bidirectional_traffic_module</exec_depend>
   <exec_depend>autoware_behavior_velocity_intersection_module</exec_depend>
   <exec_depend>autoware_behavior_path_dynamic_obstacle_avoidance_module</exec_depend>
