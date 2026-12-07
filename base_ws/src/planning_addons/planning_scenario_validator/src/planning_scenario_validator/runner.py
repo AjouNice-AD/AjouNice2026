@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -227,7 +228,7 @@ def _start_case_stack(cfg, processes, monitor):
                 image_topic='/traffic_light_node/debug_image/compressed',
                 display=cfg['recording']['video']['display']))
     processes.start("planning", _launch("ajounice_planning_integration", "planning.launch",
-        repo_root=ROOT, start_requester=False, is_simulation=False,
+        repo_root=ROOT, start_requester=stack.get("competition_route_requester", False), is_simulation=False,
         behavior_path_forward_length=400.0, intersection_attention_area_length=100.0,
         enable_traffic_light_planner=stack.get("traffic_light", False),
         enable_signal_compliance_guard=temporal['enable_signal_compliance_guard'],
@@ -245,6 +246,37 @@ def _start_case_stack(cfg, processes, monitor):
 
 
 CASE_STACK = ["controller", "planning", "traffic_light_debug_view", "traffic_light", "tracking", "detector", "pose"]
+
+
+def _wait_competition_start(cfg, monitor, process, folder):
+    import rospy
+    from std_msgs.msg import String
+
+    def on_status(message):
+        nonlocal status
+        status = json.loads(message.data)
+
+    def route_a_ready():
+        if process.poll() is not None:
+            raise RuntimeFailure("대회 route 준비 중 planning 스택이 종료됐습니다")
+        return (status.get("phase") == "VERIFIED" and status.get("verified_active") == "route_a"
+                and not status.get("uncertain") and monitor.route is not None)
+
+    status = {}
+    timeout = float(cfg["document"].get("route_ready_timeout_sec", 75))
+    subscriber = rospy.Subscriber("/competition_route_requester/request_status", String, on_status)
+    try:
+        monitor.wait(route_a_ready, timeout, "대회 Route A 검증 완료")
+        route_id = list(monitor.route.uuid.uuid)
+        monitor.wait_route_and_trajectory(route_id, after=monitor.stamps["route"] - 1e-6,
+                                          timeout=timeout, process=process)
+        route_uuid = str(uuid.UUID(bytes=bytes(route_id)))
+        evidence = {"requester": status, "route_uuid": route_uuid}
+        atomic_json(folder / "competition_route_verified.json", evidence)
+        monitor.event("COMPETITION_ROUTE_VERIFIED", **evidence)
+        return route_uuid
+    finally:
+        subscriber.unregister()
 
 
 def _load_scene(cfg, installed, monitor, ego_xy):
@@ -694,6 +726,9 @@ def _run_case(cfg, processes, monitor, case, state):
         # pose가 lanelet에 올라오기 전에 요청이 나가는 레이스로 본다. 재요청으로 흡수.
         route_id = None
         route_tries = int(cfg["document"].get("route_request_attempts", 3))
+        if cfg["stack"].get("competition_route_requester", False):
+            route_id = _wait_competition_start(cfg, monitor, processes.running["planning"], folder)
+            route_tries = 0
         for route_attempt in range(1, route_tries + 1):
             route_args = _build_route_args()
             if 'route_plan' in route_args:

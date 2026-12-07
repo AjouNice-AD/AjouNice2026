@@ -418,6 +418,17 @@ def load_campaign(path, *, check_install=True, legacy_traffic_defaults=False):
         raise ConfigError(str(error)) from error
     if not isinstance(stack.get("traffic_light", False), bool):
         raise ConfigError("stack.traffic_light는 true/false입니다")
+    if type(stack.get("competition_route_requester", False)) is not bool:
+        raise ConfigError("stack.competition_route_requester는 true/false입니다")
+    if stack.get("competition_route_requester") and route:
+        raise ConfigError("대회 Route Requester와 별도 route profile을 동시에 사용할 수 없습니다")
+    finish_line = document.get("validation", {}).get("finish_line")
+    if finish_line is not None:
+        from .finish_line import validate_finish_line
+        try:
+            validate_finish_line(finish_line)
+        except ValueError as error:
+            raise ConfigError(str(error)) from error
     try:
         traffic_options = traffic_launch_options(stack,
             legacy_snapshot=(path.name == 'config_snapshot.yaml' or legacy_traffic_defaults))

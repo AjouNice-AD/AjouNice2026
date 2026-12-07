@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import ROOT
+from .finish_line import FinishLine
 
 # 실제 Ego 접촉은 차체 중심 간 약 5m 이내. 이보다 먼 /CollisionData 보고는 Ego 충돌이 아니다.
 COLLISION_EGO_RADIUS_M = 10.0
@@ -713,6 +714,8 @@ class LiveMonitor:
         max_stop_speed = float(validation.get("goal_speed_max_mps", 0.5))
         stale = float(validation.get("topic_loss_timeout_sec", 4.0))
         stuck_sec = float(validation.get("stuck_timeout_sec", 0.0))
+        finish_config = validation.get("finish_line")
+        finish = FinishLine(finish_config) if finish_config is not None else None
         while not self.rospy.is_shutdown():
             tick = time.monotonic()
             elapsed = tick - started
@@ -724,6 +727,14 @@ class LiveMonitor:
                 raise RuntimeFailure("localization topic이 {}초 이상 끊겼습니다".format(stale))
             if tick - self.stamps.get("trajectory", started) > stale:
                 raise RuntimeFailure("planning trajectory가 {}초 이상 끊겼습니다".format(stale))
+            if finish is not None:
+                if tick - self.stamps.get("ego", started) > stale:
+                    raise RuntimeFailure("결승선 판정에 필요한 MORAI Ego 위치가 끊겼습니다")
+                ego = self.ego
+                if ego is not None and finish.update(float(ego.position.x), float(ego.position.y)):
+                    self.event("FINISH_LINE_CROSSED", morai_x=float(ego.position.x),
+                               morai_y=float(ego.position.y))
+                    return "SUCCESS", elapsed
             if self.odom is not None:
                 p = self.odom.pose.pose.position
                 distance = math.hypot(p.x - case.goal["x"], p.y - case.goal["y"])
@@ -733,7 +744,8 @@ class LiveMonitor:
                 if distance < self.best_goal_distance - 1.0:
                     self.best_goal_distance = distance
                     self.last_progress_time = tick
-                if distance <= radius and (case.arrival_mode == "pass_through" or speed <= max_stop_speed):
+                if finish is None and distance <= radius and (
+                        case.arrival_mode == "pass_through" or speed <= max_stop_speed):
                     self.arrival_since = self.arrival_since or tick
                     if tick - self.arrival_since >= hold:
                         self.event("GOAL_REACHED", distance_m=round(distance, 3))
