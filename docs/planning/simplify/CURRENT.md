@@ -26,4 +26,18 @@
 
 ObstacleSlowDown·ObstacleStop의 포팅 당시 단독 launch와 테스트까지 보존할지는 사용자에게 확인 중이다. 이 답과 독립적인 BVP Template 검증은 계속 진행한다.
 
+두 삭제를 포함한 누적 검증 대상 커밋은 `004a2bce`다. `planner_logs/analysis/planning_simplify_runs/20261207T095403_256144_cumulative_01/`에서 Planning 152개와 base 27개의 전체 클린 빌드를 마쳤다. 두 삭제 패키지와 라이브러리는 설치에 없고, 남은 Planning ELF 228개는 직전 검증본과 바이트 단위로 일치한다. 설치 감사에서 미해결 라이브러리 0건, v101 대회 파라미터 일치, Parking 노드 2개와 주요 소스·설치 사본 일치를 확인했다. 첫 누적 주행에서 이전에 관측한 물체 17441 접촉이 68.26초에 재발했다. 최종 통과 재확인은 `planner_logs/analysis/planning_simplify_runs/20261207T103356_993136_cumulative_02/`에서 실행한다.
+
+두 번째 누적 주행도 68.06초에 같은 정적 물체와 접촉했다. 직전 통과판의 제어 시작 후 ROS 값은 시각 세션 정보와 내용이 같은 설정 사본 경로를 빼면 동일했고, BEVFusion 서버 로그의 실제 Camera TensorRT 엔진 해시와 backend도 일치했다. 첫 누적 실패 위치와 가장 가까운 기준판 궤적 점의 Ego 위치 차이는 0.133 m, 방위각 차이는 약 3.77°였다. 기존 주행 한계와 이번 변경의 영향을 더 구분하기 위해 정적 장애물 제약, 회피 판단, Cruise 선택을 추가 녹화하는 `planner_logs/analysis/planning_simplify_runs/20261207T103742_748032_cumulative_03/`을 시작했다.
+
+추가 녹화한 세 번째 누적 주행은 204.86초에 A→B, 결승선, 충돌 0건, 필수 토픽 충족으로 통과했다. 세 토픽은 각각 정적 장애물 제약 2,201건, 회피 판단 2,201건, Cruise 선택 2,164건 기록됐다. 같은 녹화 구성의 마지막 확인은 `planner_logs/analysis/planning_simplify_runs/20261207T104331_426616_cumulative_04/`에서 진행한다.
+
+## 누적 검증 보류
+
+네 번째 누적 주행은 68.21초에 같은 정적 물체 17441에 접촉했다. 전체 클린 빌드, 설치 검사와 첫 모듈·두 번째 모듈의 개별 검증은 통과했지만 누적 주행은 4회 중 1회만 완주해 연속 2회 조건을 충족하지 못했다.
+
+네 번째 run과 같은 녹화 구성의 통과 run을 비교했다. 실패 직전 4초 동안 접촉 위치에 가까운 객체가 예측 객체 토픽에 있었고, Cruise는 추정 객체를 `crossing_angle`로 제외했다. 비교한 샘플에서는 해당 위치 근처 StaticObstacleScene 제약도 나오지 않았다. 통과 run도 해당 위치에서 정적 제약이 없었고 Cruise는 `outside_low_velocity` 또는 `crossing_angle`로 제외했다. 같은 위치의 서로 다른 통과 결과를 설명할 수 있는 관측 차이로 자세·궤적 여유가 남아 있다. 삭제된 모듈은 대회에서 로드하지 않았으며 보존한 Planning 바이너리·실행 파라미터가 일치했으므로, 현재까지 두 삭제의 영향으로 좁혀진 항목은 없다. 상세 증거는 네 번째 run의 `contact_diagnostics.jsonl`에 있다.
+
+같은 029를 더 반복할지, 029는 실패 재현용으로 보관하고 합격 기준 시나리오를 교체할지는 사용자 결정에 따른다. 교체 후보 `full_source_mix_002`의 역사적 bag에서는 A→B route UUID, 충돌 0건·SUCCESS, 동일 종료선 정방향 통과 234.524초를 확인했다. 실제 기준 검증을 바꿀 경우 현재 설치본에서 A와 B의 Requester 검증 및 종료선 통과를 새로 두 번 확인한다. 후보 조사 증거는 `planner_logs/analysis/planning_simplify_20261207/alternative_029_runs.jsonl`에 있다.
+
 사용자가 시작을 승인한 기준선은 MORAI 좌표 `(-58.25, -535.82)`, 통과 방향 `-151.4173°`, 반폭 `4.0 m`다. 과거 029의 Ego 위치로 같은 기준의 정방향 교차를 bag 기준 210.55초에 독립적으로 확인했다.
