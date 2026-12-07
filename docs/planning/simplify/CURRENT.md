@@ -16,6 +16,12 @@
 
 ## 재개 위치
 
-첫 삭제 후보 `ObstacleVelocityLimiter`의 범용 launch 기본 목록과 manifest 의존성을 함께 정리하고 전체 클린 빌드를 시작한다. 기준 비교에는 완료된 세 주행을 다 남기고, 연속 통과 판정은 마지막 두 주행을 사용한다.
+실행기와 기준판 증거를 커밋 `0062a56b`에 남겼다. 첫 삭제 후보 `ObstacleVelocityLimiter`의 독립 패키지, 범용 launch 기본 목록 2곳, manifest 의존성을 제거했다. `planner_logs/analysis/planning_simplify_runs/20261207T084650_584527_limiter_01/`의 전체 클린 빌드에서 Planning 153개와 base 27개가 설치됐다. 설치 검사에서 패키지·라이브러리 부재, 빌드 ELF 229개의 의존성, 대회 launch 파라미터 일치, Parking 노드 2개를 확인했다. 증거는 같은 폴더의 `structural_verification.json`, `install_audit.json`, `runner.log`에 있다. 기준 비교에는 완료된 세 주행을 다 남기고, 연속 통과 판정은 마지막 두 주행을 사용한다.
+
+후보 첫 주행은 A만 검증한 상태에서 67.85초에 ID 17441 정적 물체와 접촉했다. 첫 후보 출력과 기준판을 대조한 결과, 삭제 라이브러리를 제외한 Planning ELF 229개가 모두 바이트 단위로 동일했다. 제어 시작 시 ROS 파라미터 차이는 실험별 설정 사본 경로와 세션 URI/ID뿐이었다. 접촉 위치에 가장 가까운 기준판 성공 좌표는 0.172 m 차이였고, 두 주행 모두 같은 고정 객체가 있었으나 접촉 직전 방위각이 약 4.8° 달랐다. `elf_comparison.json`, `active_parameter_delta.json`, `contact_comparison.txt`에 남겼다.
+
+후보 두 번째 주행 `planner_logs/analysis/planning_simplify_runs/20261207T092703_868623_limiter_02/`와 세 번째 주행 `planner_logs/analysis/planning_simplify_runs/20261207T093253_751138_limiter_03/`는 각각 207.72초, 211.79초에 A→B, 결승선, 충돌 0건, 필수 토픽 충족으로 통과했다. `limiter_01/comparison.json`에는 기준판에 없던 ROS 오류가 0건으로 기록됐다. 세 번째 주행에서 trajectory shift 및 첫 주기의 lateral jerk 검증 실패로 이전 궤적을 8회 재사용했다. 해당 7초간 최종 궤적과 제어 명령의 최대 관측 간격은 각각 0.201초, 0.022초였고 이후 완주했다. 구조와 실제 주행 결과를 대조해 이 삭제를 채택했다.
+
+다음은 BVP Template 패키지다. 해당 패키지에만 속한 설치 산출물을 전부 격리할 수 있는지 기존 install manifest를 확인했다. 제거 뒤 연결된 launch 패키지를 재빌드하고 같은 조건으로 주행을 확인한 뒤, 최종 누적 상태에서 전체 클린 빌드를 다시 수행한다.
 
 사용자가 시작을 승인한 기준선은 MORAI 좌표 `(-58.25, -535.82)`, 통과 방향 `-151.4173°`, 반폭 `4.0 m`다. 과거 029의 Ego 위치로 같은 기준의 정방향 교차를 bag 기준 210.55초에 독립적으로 확인했다.

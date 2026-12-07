@@ -119,7 +119,6 @@
   <exec_depend>autoware_motion_velocity_dynamic_obstacle_stop_module</exec_depend>
   <exec_depend>autoware_planning_validator_latency_checker</exec_depend>
   <exec_depend>autoware_planning_validator_rear_collision_checker</exec_depend>
-  <exec_depend>autoware_motion_velocity_obstacle_velocity_limiter_module</exec_depend>
   <exec_depend>autoware_behavior_path_start_planner_module</exec_depend>
   <exec_depend>autoware_behavior_velocity_no_stopping_area_module</exec_depend>
   <exec_depend>autoware_behavior_path_side_shift_module</exec_depend>
