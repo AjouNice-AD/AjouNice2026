@@ -10,7 +10,7 @@
   <arg name="start_parking" default="true"/>
   <arg name="behavior_path_launch_modules" default=""/>
   <arg name="behavior_velocity_launch_modules" default=""/>
-  <arg name="motion_velocity_launch_modules" default="[autoware::motion_velocity_planner::ObstacleStopModule, autoware::motion_velocity_planner::ObstacleSlowDownModule, autoware::motion_velocity_planner::ObstacleCruiseModule, autoware::motion_velocity_planner::OutOfLaneModule, autoware::motion_velocity_planner::DynamicObstacleStopModule, autoware::motion_velocity_planner::RunOutModule, autoware::motion_velocity_planner::experimental::BoundaryDeparturePreventionModule, autoware::motion_velocity_planner::RoadUserStopModule]"/>
+  <arg name="motion_velocity_launch_modules" default="[autoware::motion_velocity_planner::ObstacleSlowDownModule, autoware::motion_velocity_planner::ObstacleCruiseModule, autoware::motion_velocity_planner::OutOfLaneModule, autoware::motion_velocity_planner::DynamicObstacleStopModule, autoware::motion_velocity_planner::RunOutModule, autoware::motion_velocity_planner::experimental::BoundaryDeparturePreventionModule, autoware::motion_velocity_planner::RoadUserStopModule]"/>
   <arg name="validator_launch_modules" default=""/>
   <group ns="/planning/mission_planning">
     <include file="$(find autoware_mission_planner_universe)/launch/mission_planner.launch">

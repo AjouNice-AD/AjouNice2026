@@ -77,7 +77,7 @@ if(CATKIN_ENABLE_TESTING)
   endif()
 
   # Keep the node/plugin tests hermetic to this candidate closure.  catkin's
-  # cached environment still contains the older common and obstacle-stop
+  # cached environment still contains the older common and plugin
   # installs used at configure time; without an explicit ordering pluginlib
   # can resolve a stale manifest while the host itself links the clean ABI.
   get_filename_component(AW149_COMMON_PREFIX "${autoware_motion_velocity_planner_common_DIR}/../../.." ABSOLUTE)
@@ -120,7 +120,8 @@ install(DIRECTORY launch/
 install(DIRECTORY config/
   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/config)
 
-install(DIRECTORY test_config test_data test_map DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION})
+install(DIRECTORY test_config test_data test_map DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
+  PATTERN "obstacle_stop.param.yaml" EXCLUDE)
 if(CATKIN_ENABLE_TESTING)
   find_package(autoware_test_utils REQUIRED)
   catkin_add_gtest(test_full_node test/test_full_node.cpp)

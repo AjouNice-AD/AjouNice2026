@@ -49,3 +49,23 @@ ObstacleSlowDown·ObstacleStop의 포팅 당시 단독 launch와 테스트까지
 합격 기준은 029와 기존 결승선으로 유지했다. 같은 진단 녹화와 실행 설정으로 진행한 누적 05·06은 각각 209.63초와 212.42초에 Route A 검증 → Route B 검증 → 결승선을 충돌 없이 통과했다. 필수 토픽 누락, ROS FATAL, 기준판에 없던 ROS 오류 패턴은 없었다. 같은 누적 설치본의 전체 6회에는 앞서 기록한 물체 17441 접촉 3회와 완주 3회가 포함된다. 연속 완주 조건을 충족했으나 이 시나리오의 반복 접촉 자체는 남아 있다.
 
 두 주행은 `planner_logs/analysis/planning_simplify_runs/20261207T105407_834968_cumulative_05/`, `planner_logs/analysis/planning_simplify_runs/20261207T105951_267835_cumulative_06/`에 있다. 기준판과 누적 6회 전체 비교는 `planner_logs/analysis/planning_simplify_runs/cumulative_comparison.json`에 보존한다. 마지막 설치 확인에서 두 삭제 패키지·라이브러리 부재, 기준 대회 파라미터 일치, Parking 노드 두 개를 다시 확인했다. 검토한 다른 항목들은 [후보 목록](CANDIDATES.md)의 실행 의존성 또는 증거 범위를 근거로 보존하거나 보류한다.
+
+
+## ObstacleStop 삭제 검증
+
+기준 커밋은 `ac0dd1af`다. `ObstacleStop` 독립 패키지와 연결된 ROS1 launch·설정·의존성을 제거했다. 단독 MVP 기본 플러그인은 대회에서 사용 중인 `DynamicObstacleStop`으로 설정했다. 범용 호스트의 로드·언로드 테스트를 해당 플러그인으로 이어 갔고, 삭제한 모듈의 정지 동작 전용 테스트는 제거했다. MVP CTest 5개가 통과했다.
+
+대회 launch를 소스에서 펼쳐 직전 기준과 비교했다. 더 이상 로드하지 않는 `ObstacleStop`의 파라미터 72개 항목이 사라졌으며 나머지 파라미터는 동일하다. Parking startup 목록에 costmap과 freespace 노드가 둘 다 나왔다. 기존 029와 같은 녹화 토픽을 사용하는 클린 빌드 및 폐루프 검증은 `planner_logs/analysis/planning_simplify_runs/20261208T144629_878682_obstacle_stop_01/`에서 시작했다.
+
+전체 클린 빌드와 설치 감사에서 Planning 151개·base 27개 패키지, 미해결 라이브러리 0개를 확인했다. 제거된 ELF는 `libautoware_motion_velocity_obstacle_stop_module.so` 하나이며 나머지 227개는 직전 설치본과 바이트 단위로 동일하다. 변경된 소스·설치 설정의 내용이 일치했다. 첫 주행 MVP 프로세스의 실제 실행 경로와 적재 라이브러리에서도 활성 대회 플러그인 6개를 확인했다.
+
+| 029 주행 | 판정 | 관측 |
+| --- | --- | --- |
+| 01 | 실패 | A→B 확인. 183.31초부터 고주로에서 MPT QP 제한값 역전이 기록됐고 BVP 경로가 양의 속도를 내보낼 때도 Path Optimizer는 0속도 궤적을 출력했다. 242.48초에 Ego가 정지한 상태로 이동 중인 NPC `23`과 접촉했다. |
+| 02 | 실패 | A→B 전 68.72초, 이전에도 접촉한 고정 물체 `17441`과 접촉했다. |
+| 03 | 통과 | 215.12초, A→B와 결승선. 충돌·필수 토픽 누락·FATAL 0건. |
+| 04 | 통과 | 212.55초, A→B와 결승선. 충돌·필수 토픽 누락·FATAL 0건. |
+
+03·04에서 기준판에 없던 ROS 오류 유형은 없었다. 01의 오류를 분리해 동일 실패 bag의 46초 분량을 삭제 전·후 설치본의 Elastic Band와 Path Optimizer에 재생했다. 두 설치본의 실행 파일 경로를 각각 확인했고, 두 재생 모두 궤적 458개 중 전체 속도 0인 궤적 251개와 `Invalid MPT QP bounds` 1,773건을 재현했다. 이 비교는 해당 오류와 정지 궤적이 삭제 전 경로 단계에서도 발생함을 보여 준다. NPC 접촉 자체를 폐루프로 재현하는 검사는 아니다.
+
+대회 프로필과 029 검증 범위에서 삭제를 채택한다. 전체 결과는 첫 실행 폴더의 `results.json`, 설치 감사와 런타임은 `structural_verification.json`, `live_mvp_loaded_libraries.txt`, 오류 재생 비교는 `qp_replay/comparison.json`에 있다.

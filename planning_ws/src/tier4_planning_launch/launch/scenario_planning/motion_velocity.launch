@@ -2,7 +2,7 @@
 <launch>
   <arg name="config_root"/>
   <arg name="vehicle_param_path"/>
-  <arg name="launch_modules" default="[autoware::motion_velocity_planner::ObstacleStopModule, autoware::motion_velocity_planner::ObstacleSlowDownModule, autoware::motion_velocity_planner::ObstacleCruiseModule, autoware::motion_velocity_planner::OutOfLaneModule, autoware::motion_velocity_planner::DynamicObstacleStopModule, autoware::motion_velocity_planner::RunOutModule, autoware::motion_velocity_planner::experimental::BoundaryDeparturePreventionModule, autoware::motion_velocity_planner::RoadUserStopModule]"/>
+  <arg name="launch_modules" default="[autoware::motion_velocity_planner::ObstacleSlowDownModule, autoware::motion_velocity_planner::ObstacleCruiseModule, autoware::motion_velocity_planner::OutOfLaneModule, autoware::motion_velocity_planner::DynamicObstacleStopModule, autoware::motion_velocity_planner::RunOutModule, autoware::motion_velocity_planner::experimental::BoundaryDeparturePreventionModule, autoware::motion_velocity_planner::RoadUserStopModule]"/>
   <remap from="motion_velocity_planner/output/velocity_limit" to="/planning/scenario_planning/max_velocity_candidates"/>
   <remap from="motion_velocity_planner/output/clear_velocity_limit" to="/planning/scenario_planning/clear_velocity_limit"/>
   <include file="$(find autoware_motion_velocity_planner)/launch/motion_velocity_planner.launch">

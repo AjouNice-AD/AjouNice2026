@@ -27,8 +27,8 @@ protected:
       0);
     ASSERT_EQ(
       std::system(
-        "rosparam load \"$(rospack find autoware_motion_velocity_planner)/config/ros1/"
-        "obstacle_stop_default.yaml\" /full_mvp_node_test"),
+        "rosparam load \"$(rospack find autoware_motion_velocity_planner)/config/"
+        "dynamic_obstacle_stop_ros1.yaml\" /full_mvp_node_test"),
       0);
     ASSERT_EQ(
       std::system(
@@ -58,7 +58,7 @@ protected:
       handle.setParam(entry.first, entry.second);
     }
     handle.setParam("smooth_velocity_before_planning",true);
-    handle.setParam("launch_modules",std::vector<std::string>{"autoware::motion_velocity_planner::ObstacleStopModule"});
+    handle.setParam("launch_modules",std::vector<std::string>{"autoware::motion_velocity_planner::DynamicObstacleStopModule"});
     node=std::make_unique<MotionVelocityPlannerNode>(handle);
     trajectory_pub=handle.advertise<Trajectory>("input/trajectory",1,true);
     objects_pub=handle.advertise<autoware_perception_msgs::PredictedObjects>("input/dynamic_objects",1,true);
@@ -145,7 +145,7 @@ TEST_F(FullMvpNode, OriginalLoadServiceRespondsAndReportsMissingPlugin) {
 TEST_F(FullMvpNode, OriginalUnloadServiceRespondsAndRealPluginCanReload) {
   autoware_internal_planning_msgs::UnloadPlugin unload;unload.request.plugin_name="test_plugin";
   ASSERT_TRUE(call("service/unload_plugin",unload));EXPECT_FALSE(unload.response.success);
-  unload.request.plugin_name="autoware::motion_velocity_planner::ObstacleStopModule";
+  unload.request.plugin_name="autoware::motion_velocity_planner::DynamicObstacleStopModule";
   ASSERT_TRUE(call("service/unload_plugin",unload));EXPECT_TRUE(unload.response.success);EXPECT_EQ(node->loadedModuleCount(),0U);
   autoware_internal_planning_msgs::LoadPlugin load;load.request.plugin_name=unload.request.plugin_name;
   ASSERT_TRUE(call("service/load_plugin",load));EXPECT_TRUE(load.response.success);EXPECT_EQ(node->loadedModuleCount(),1U);
@@ -156,48 +156,11 @@ TEST_F(FullMvpNode, MissingMapSuppressesOutput) {
 TEST_F(FullMvpNode, MissingInputsSuppressOutput) {
   input.points.resize(3);EXPECT_FALSE(waitOutput(0.3));
 }
-TEST_F(FullMvpNode, MissingCloudTransformSuppressesOutput) {
+TEST_F(FullMvpNode, UnusedCloudWithMissingTransformDoesNotSuppressOutput) {
   loadFixture(false,true,false);
   sensor_msgs::PointCloud2 cloud;pcl::PointCloud<pcl::PointXYZ> empty;pcl::toROSMsg(empty,cloud);
   cloud.header.frame_id="deliberately_unconnected_cloud_frame";cloud.header.stamp=ros::Time::now();cloud_pub.publish(cloud);pump(0.1);
-  EXPECT_FALSE(waitOutput(0.3));
-}
-TEST_F(FullMvpNode, ActualHostStopsForPedestrianAndPreservesClearTrajectory) {
-  loadFixture();
-  handle.setParam("smooth_velocity_before_planning",false);pump(0.3);
-  input.points.clear();input.header.frame_id="map";
-  for(size_t i=0;i<=60;++i) {
-    autoware_planning_msgs::TrajectoryPoint point;point.pose.position.x=i;
-    point.pose.orientation.w=1.0;point.longitudinal_velocity_mps=5.0;
-    input.points.push_back(point);
-  }
-  nav_msgs::Odometry odom;odom.header.frame_id="map";odom.pose.pose.orientation.w=1.0;
-  odom.twist.twist.linear.x=5.0;odom_pub.publish(odom);
-  geometry_msgs::AccelWithCovarianceStamped accel;accel_pub.publish(accel);
-  autoware_perception_msgs::PredictedObjects objects;objects.header.frame_id="map";
-  objects.header.stamp=ros::Time::now();objects_pub.publish(objects);pump(0.1);
-  ASSERT_TRUE(waitOutput());
-  for(const auto & point:received.points) EXPECT_FLOAT_EQ(point.longitudinal_velocity_mps,5.0F);
-  autoware_perception_msgs::PredictedObject person;
-  person.existence_probability=1.0;person.classification.resize(1);
-  person.classification[0].label=autoware_perception_msgs::ObjectClassification::PEDESTRIAN;
-  person.classification[0].probability=1.0;
-  person.kinematics.initial_pose_with_covariance.pose.position.x=20.0;
-  person.kinematics.initial_pose_with_covariance.pose.orientation.w=1.0;
-  person.shape.type=autoware_perception_msgs::Shape::CYLINDER;
-  person.shape.dimensions.x=0.5;person.shape.dimensions.y=0.5;person.shape.dimensions.z=1.8;
-  person.kinematics.predicted_paths.resize(1);
-  auto & predicted=person.kinematics.predicted_paths.front();predicted.confidence=1.0;
-  predicted.time_step.nanosec=500000000;
-  predicted.path.assign(10,person.kinematics.initial_pose_with_covariance.pose);
-  objects.objects.push_back(person);objects_pub.publish(objects);pump(0.1);
-  const auto deadline=ros::WallTime::now()+ros::WallDuration(3.0);
-  while(ros::WallTime::now()<deadline && received.points.back().longitudinal_velocity_mps!=0.0F) {
-    trajectory_pub.publish(input);pump(0.05);
-  }
-  EXPECT_FLOAT_EQ(received.points.back().longitudinal_velocity_mps,0.0F);
-  const auto stop=std::find_if(received.points.begin(),received.points.end(),[](const auto & point){return point.longitudinal_velocity_mps==0.0F;});
-  ASSERT_NE(stop,received.points.end());EXPECT_LT(stop->pose.position.x,20.0);
+  EXPECT_TRUE(waitOutput());
 }
 }
 int main(int argc,char ** argv) {
