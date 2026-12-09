@@ -4,7 +4,7 @@
 
 ## 제어 노드만 독립 빌드
 
-새 worktree에서 기존 플래닝 실행물과 별도의 ROS 설치 공간을 만든다. 프로젝트에 포함된 OSQP를 설치하고, 계획 메시지와 MPC·종방향 PI 패키지의 종속성만 빌드한다.
+새 worktree에서 별도의 ROS 설치 공간을 만든다. 프로젝트에 포함된 OSQP를 설치하고, 계획 메시지와 MPC·종방향 PI 패키지의 종속성만 빌드한다. 횡제어 노드는 빌드에서 선택한 OSQP 0.6.3을 정적으로 링크한다. 두 worktree의 ROS 환경이 한 셸에 합쳐지지 않도록 새 터미널에서 실행한다.
 
 ```bash
 cd /home/jihun/AjouNice2026_mpc
@@ -79,6 +79,26 @@ rosrun mpc_lateral_controller replay_benchmark.py \
 - `timing.csv`는 ROS stamp와 monotonic 수신 시각, release lateness, tick compute, publish 지연, solver 시간과 상태 age를 남긴다. ROS clock 진행과 초기화 제외 조건을 통과한 행에 `measured=true`가 붙는다. 두 후보의 측정 건수와 유효/무효 명령 건수를 먼저 확인한다.
 - `summary.json`에서는 유효 명령 기준 release→publish p50/p95/p99/max, deadline 초과 건수, solver 시간과 반복 수, 유효 명령 빈도를 본다. 다른 debug 토픽의 solver 상태·모델·실패 사유는 각각 수신 집계이며 timing 행과 샘플 단위로 결합하지 않는다.
 - `replay_timing_screen`은 측정 중 deadline 초과가 없고 유효 명령의 p99가 15 ms 이하인가만 표시한다. 입력 유효성, 전 구간의 50 Hz 성능, 유효 명령 비율, MORAI 폐루프 기준은 별도로 본다.
+
+## 2026-12-09 실행 결과
+
+`control/mpc`의 OSQP 제어기를 독립 workspace에 빌드·설치했다. 코어 gtest 5개가 통과했다. 별도 ROS master의 active 모드에서는 새 횡제어기와 기존 PI가 연결됐고, PI 한 개만 `/ctrl_cmd`를 발행했다. stale odometry를 주입했을 때 `controller_valid=false`와 기존 PI 제동을 확인했다.
+
+완주한 `wave_clean_01/03/05`의 A–E에서 초기 1초를 제외하고 horizon별로 채점했다. p99는 각 구간의 세 run 중 큰 값이다. 아래는 ROS bag의 PP pose를 사용한 계산시간이며 실제 추종 채점은 [폐루프 절차](10-closed-loop-runbook.md)에서 다룬다.
+
+| 구간 | N=30 유효 tick / p99 ms | N=24 유효 tick / p99 ms | 20 ms 초과 |
+| --- | --- | --- | --- |
+| A | 1,197 / 0.380 | 1,198 / 0.296 | 0 |
+| B | 1,350 / 0.356 | 1,349 / 0.296 | 0 |
+| C | 1,198 / 0.343 | 1,197 / 0.322 | 0 |
+| D | 1,199 / 0.383 | 1,199 / 0.326 | 0 |
+| E | 1,049 / 0.400 | 1,049 / 0.296 | 0 |
+
+전체 11,985 tick에서 무효 명령과 deadline miss는 각각 0건이었다. 구간별 유효 명령 빈도는 49.998–50.002 Hz였다. 정확도 확인 전의 첫 폐루프 후보는 N=30으로 둔다. OSQP 교체 조건은 재생 시험에서 발생하지 않았다.
+
+동일한 조향 응답 적합을 적용한 K/D 30단계의 `wave_clean_05` A·B·D 비교에서는 2,495 tick 모두 유효했고 20 ms 초과는 0회였다. 구간별 p99 최대는 K 0.371 ms, D 0.358 ms였다. D의 모델 진단에는 상태/예측 속도 조건에 따른 키네마틱 fallback 표본이 포함된다. 동역학 계수는 [별도 식별 근거](11-calibration-evidence.md)의 잠정 유효값이다.
+
+로컬 산출물은 `artifacts/evaluation/mpc_run_20261209_164825/`, `mpc_effective_20261209_165507/`에 있다. 첫 측정은 동적 링크된 실행물이었고, 기존 worktree의 로더 경로로 잡힌 OSQP와 새 worktree에서 만든 OSQP의 SHA-256이 동일했다. 이후 OSQP를 정적으로 링크하고 설치물·코어 테스트를 다시 확인했다. B 재생에서는 후보 각각 449개 유효 tick, deadline 초과 0회, p99 K **0.326 ms**, D **0.318 ms**였다. [재생 설정](#재생-명령)에 B의 시작·길이와 식별 YAML을 넣으면 재현할 수 있다.
 
 ## 실제 MORAI 시험 연결
 

@@ -1,6 +1,6 @@
     # MORAI 50 Hz 횡방향 MPC 설계
 
-2026-12-09 설계안. 기준 checkout은 `8fedd133`이다. 대상 차량은 **`2023_Hyundai_Ioniq5`**, 맵은 **`R_KR_PR_K-city_2025`**, 관측한 MORAI는 Linux **`v.S4.251001.MolitComp03_Linux`** 빌드다. Autoware adaptive-lookahead Pure Pursuit(PP)의 현재 입출력·차량 텔레메트리와 12월 9일 저장 주행을 읽기 전용으로 확인했다. 제어기 구현과 파라미터 식별 주행은 후속 단계다.
+대상 차량은 **`2023_Hyundai_Ioniq5`**, 맵은 **`R_KR_PR_K-city_2025`**, 관측한 MORAI는 Linux **`v.S4.251001.MolitComp03_Linux`** 빌드다. PP 입출력과 종방향 PI를 사용하는 50 Hz 키네마틱·다이나믹 MPC를 `control/mpc`에 구현했다. 기록 재생과 독립 ROS 검증을 마쳤으며, PP 대비 주행 성능과 최종 horizon은 MORAI 폐루프에서 판정한다. [현재 검증 결과](09-offline-benchmark.md)
 
 ## 제안하는 진행 순서
 
@@ -22,6 +22,8 @@
 | [PP 기준 주행과 개선 목표 구간](07-pp-baseline-corners.md) | 12월 9일 5회 기록과 과거 고정 경로의 최대 횡·헤딩 오차, 코너 바깥 편차, 선정한 평가 구간 |
 | [솔버 비교와 학생 라이선스](08-solver-benchmark-and-licenses.md) | Formula Student 사용 사례, 50 Hz 병목·horizon 조정, ProxQP·HPIPM 전환 기준 |
 | [구현 빌드와 기록 재생](09-offline-benchmark.md) | 독립 설치, shadow 검증, 예측 단계별 시간을 재현하는 방법 |
+| [MORAI 고정 경로 시험](10-closed-loop-runbook.md) | 같은 출발 자세·경로·목표속도로 PP/MPC를 실행하고 GT와 차체 외곽을 채점하는 방법 |
+| [조향 응답과 동역학 초기 식별](11-calibration-evidence.md) | 정차 네 바퀴 하중, 조향 지연, 유효 동역학 계수 및 분리 기록 예측 결과 |
 
 ## 첫 평가에 사용할 구간과 데이터
 

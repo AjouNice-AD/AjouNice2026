@@ -13,7 +13,9 @@ add_library(mpc_lateral_core STATIC src/core.cpp)
 target_compile_features(mpc_lateral_core PUBLIC cxx_std_17)
 target_compile_options(mpc_lateral_core PRIVATE -Wall -Wextra -Wpedantic)
 target_include_directories(mpc_lateral_core PUBLIC include)
-target_link_libraries(mpc_lateral_core PUBLIC Eigen3::Eigen osqp::osqp)
+# Bind the controller to the provider selected at build time, even when another
+# workspace has different ROS environment hooks.
+target_link_libraries(mpc_lateral_core PUBLIC Eigen3::Eigen osqp::osqpstatic ${CMAKE_DL_LIBS})
 
 add_executable(mpc_lateral_node src/mpc_lateral_node.cpp)
 target_compile_options(mpc_lateral_node PRIVATE -Wall -Wextra -Wpedantic)
