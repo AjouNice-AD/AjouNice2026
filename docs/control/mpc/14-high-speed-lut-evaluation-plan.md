@@ -19,6 +19,8 @@
 
 ## 정식 원본을 우선하는 수집 절차
 
+대회 코스의 일반 운전 데이터는 기존 PP와 PI를 사용한다. 목표 속도에 도달하는 직선, 조향 step·sweep, 페달 극한 및 코너 중 가감속은 전용 입력을 사용한다. 140 km/h 차량 반응 계측과 횡 MPC의 140 km/h 폐루프 판정은 별도의 주행이다. [수집 목적별 입력](06-data-pipeline.md#차량-반응을-수집하는-방법)
+
 1. **정식 수치 채널부터 확보한다.** 동일 시나리오의 ROS bag, Ego·Competition 원본 UDP와 실제 송신 UDP, IMU·Smooth·GT·trajectory를 저장한다. gRPC로 실제 차량 제원과 상태를 교차 검증한다. 지원되는 Add-on에서 Dynamics 설정 JSON과 Auto Test `Result.csv`를 얻는다. MORAI 공식 Test Option Settings에는 **가속·제동·조향 CSV를 넣는 open-loop 모드**와 속도를 유지하며 조향 CSV를 주는 모드가 있다. 동일 자극을 재생하고 실제 저장 데이터와 시각을 대조한 뒤 채택한다. [공식 제어 입력 CSV](https://help-morai-sim.scrollhelp.site/morai-advanced-vehicle-dynamics-add-on-kr/test-option-settings) · [공식 바퀴 CSV](https://help-morai-sim.scrollhelp.site/morai-advanced-vehicle-dynamics-add-on-kr/test-results) · [설정 JSON](https://help-morai-sim.scrollhelp.site/morai-advanced-vehicle-dynamics-add-on-kr/dynamics-settings)
 2. **빌드나 맵이 다른 자료는 공통 자극으로 연결한다.** 같은 제원, Dynamics 모드, 타이어·조향 설정, 마찰 조건을 확인하고 정차 하중, 일정 반경, 가속·제동·조향 step을 서로 대조한다. 힘·시각·응답 차이가 검증 범위를 넘으면 각 빌드의 자료로 구분한다.
 3. **정식 채널에 없는 필드만 UI로 계측한다.** 기존 60 fps의 `Fz` 추출기를 바퀴별 RPM·조향각·`Fx`·토크·압축량 등에 확장한다. 각 열의 부호·단위·정확도와 실제 갱신률을 ROS와 겹치는 `Fy`·슬립과 수동 판독으로 검산한다. 영상 PTS, 프레임 누락, 동기 오차, 추출 신뢰도를 보존한다. 실제 값은 확인된 열부터 사용하며, 시간 정렬이 불확실한 과도구간은 식별에서 제외한다. [현재 변환 결과](13-morai-telemetry-export.md)
