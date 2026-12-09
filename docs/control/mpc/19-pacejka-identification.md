@@ -53,4 +53,6 @@ KIAPI 포장 시험로에서 41 km/h 조향 좌우 및 제동 조향 좌우 4회
 4. 식별한 차량·조향·MPC 값이 있는 `ioniq5_effective_test.yaml`의 복사본에 생성 YAML의 `pacejka` 절을 추가한다. 독립 ROS 재생에는 `replay_benchmark.py --model dynamic_pacejka --mpc-config …`로 전체 설정을 넘긴다. 측정 범위를 넘기는 속도와 슬립, 상태 누락은 진단 토픽에 실패 사유를 남긴다.
 5. 실제 주행은 [공통 합격선](04-driving-and-evaluation.md)에 따라 PP 및 선형 MPC와 반복 비교한다. 큰 후륜 슬립이 반복 관측된 포장면, 중고속 좌우, 선회 중 가감속과 휠 하중을 추가 계측해 유효 범위를 넓힌다.
 
+차체 운동 적합은 `export_pacejka_motion.py`에 해시를 기록한 `--source-fit`, 확장한 `--support-yaml`, 독립 횡력 `--prior-yaml`, 식별한 `--mass-kg` 및 `--iz-kgm2`를 넣어 학습 창 `.mat`을 만들고, MATLAB headless에서 `fit_pacejka_motion(matPath, outputDir, 0.3)`를 실행한다. 현재 데이터에는 0.5초 창 964개와 1.0초 창 898개를 사용했다. 동일한 원본과 설정에서 생성한 YAML이 바이트 단위로 일치했다.
+
 실험 원본과 그림은 이 PC의 `artifacts/evaluation/mpc_pacejka_matlab_20261210/weighted/` 및 `artifacts/evaluation/mpc_pacejka_20261210/matlab_weighted_holdout/`에 있다. 축별 그래프는 `heldout_axle_force.png`, 차체 예측 그래프는 `heldout_vehicle_rollout.png`, 정확한 값과 보류 집합은 `pacejka_fit.json`에서 확인할 수 있다.
