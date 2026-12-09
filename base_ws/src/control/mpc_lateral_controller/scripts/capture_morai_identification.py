@@ -215,6 +215,18 @@ class Acquisition:
             raise RuntimeError("distance guard exceeded")
         return state
 
+    def check_followup_runout(self, rows, initial, current):
+        brake_start = rows[-1][0]
+        for elapsed, _, brake, _ in reversed(rows):
+            if brake < 0.5:
+                break
+            brake_start = elapsed
+        speed_limit = self.opts.max_speed_kph / 3.6
+        distance = math.dist(initial["position_m"][:2], current["position_m"][:2])
+        reserve = speed_limit * (brake_start + 0.3) + speed_limit * speed_limit / 6.0
+        if distance + reserve > self.opts.max_displacement_m:
+            raise RuntimeError("insufficient straight-track runout for the followup profile")
+
     def straight_speed_run(self, initial, progress):
         started = time.monotonic()
         next_tick = started
@@ -270,6 +282,8 @@ def parse_args():
     stimulus.add_argument("--profile", type=Path)
     stimulus.add_argument("--park-only", action="store_true", help="verify Park and capture an independent stop")
     stimulus.add_argument("--target-speed-kph", type=float, help="guarded straight-track speed and dwell measurement")
+    parser.add_argument("--followup-profile", type=Path,
+                        help="run a steering stimulus after the straight-speed dwell is verified")
     parser.add_argument("--execute", action="store_true", help="send commands to the exclusive simulator")
     parser.add_argument("--max-speed-kph", type=float)
     parser.add_argument("--max-displacement-m", type=float)
@@ -300,6 +314,8 @@ def parse_args():
         not math.isfinite(args.max_lateral_m) or args.max_lateral_m <= 0
     ):
         parser.error("lateral guard must be finite and positive")
+    if args.followup_profile and args.target_speed_kph is None:
+        parser.error("--followup-profile requires --target-speed-kph")
     if args.target_speed_kph is not None and (
         not all(x is not None and math.isfinite(x) and x > 0 for x in
                 (args.target_speed_kph, args.max_lateral_m, args.target_hold_s, args.max_throttle))
@@ -315,13 +331,14 @@ def interrupted(_number, _frame):
 
 def main():
     args = parse_args()
-    rows = profile(args.profile, args.max_steer_deg)
+    requested_profile = args.profile or args.followup_profile
+    rows = profile(requested_profile, args.max_steer_deg)
     args.output.mkdir(parents=True, exist_ok=False)
     metadata = vars(args).copy()
-    for key in ("output", "profile"):
+    for key in ("output", "profile", "followup_profile"):
         metadata[key] = str(metadata[key]) if metadata[key] else None
-    if args.profile:
-        content = args.profile.read_bytes()
+    if requested_profile:
+        content = requested_profile.read_bytes()
         (args.output / "profile.csv").write_bytes(content)
         metadata["profile_sha256"] = hashlib.sha256(content).hexdigest()
     summary = {"configuration": metadata, "initial": None, "terminal": None, "status": "FAILED"}
@@ -358,6 +375,10 @@ def main():
                                     "max_abs_lateral_m": 0.0}
                         summary["straight_speed_run"] = progress
                         runner.straight_speed_run(initial, progress)
+                        if args.followup_profile:
+                            summary["followup_initial"] = runner.motion_state(initial)
+                            runner.check_followup_runout(rows, initial, summary["followup_initial"])
+                            runner.drive(rows, initial)
                 finally:
                     summary["terminal"] = runner.park_until_still(10.0)
                 summary["status"] = "CAPTURED"

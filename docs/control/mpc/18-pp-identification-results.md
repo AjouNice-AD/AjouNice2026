@@ -26,3 +26,17 @@
 - KIAPI의 `A219AR140060` 포장 직선에서 조향 스윕을 세 번 계측했다. 입력은 최대 ±3.8°이며 0.45–1.37 Hz를 포함한다. 실제 최고속도는 11.19·11.03·11.12 km/h였고 모두 무충돌 및 Park를 확인했다. native UDP와 60 fps 요청으로 녹화한 화면은 `artifacts/evaluation/mpc_pp_controlled_inputs_20261210/`에 있다.
 
 저속 PP 기동 원본은 `artifacts/evaluation/mpc_pp_maneuver_repeat_20261210/`, 기존 직접 입력 재검산은 `artifacts/evaluation/mpc_140_identification_archived_review_20261210/`에 있다. [Pacejka 적합 및 검증 상태](19-pacejka-identification.md)
+
+## 80–140 km/h 조향 응답
+
+목표 속도에 들어와 정해진 시간을 유지한 뒤 1.32초 양방향 조향을 가했다. 기존 직진 계측 러너의 초기 Park, 위치·속도 범위, 패킷·충돌 검사와 정차·Park 확인을 사용했다. 목표 도달 확인 직후 보정 입력을 연결할 때 제동 거리도 다시 확인한다. 새 조향 구간은 선형·비선형 모델의 고속 검증용이며, 제동 구간은 추후 종횡통합에 쓸 수 있도록 독립적으로 보존한다.
+
+| 목표 속도 | 장소 | 완료한 조향 반복 | 실제 최고 속도 범위 |
+| --- | --- | ---: | ---: |
+| 80 km/h | KIAPI 포장 직선 | 3 | 80.95–80.98 km/h |
+| 110 km/h | `V_RHT_StraightHighway_1` | 3 | 111.57–111.93 km/h |
+| 140 km/h | `V_RHT_StraightHighway_1` | 3 | 142.36–142.48 km/h |
+
+KIAPI에서 420 m까지 포장이 이어졌고 520 m 이후 정차 관측에서 표면이 바뀌었다. 110·140 km/h는 0–1,050 m의 고속도로 정차 사진 6장에 연속 포장이 확인된 별도 맵에서 시행했다. 140 km/h 첫 반복의 조향 구간에서 약 0.60 g를 관측했다. 직후 강한 제동 중 헤딩이 약 33.3° 돌아간 첫 기록을 진단용으로 남겼다. 타력 구간을 둔 뒤 제동량을 단계적으로 높인 다음 반복은 Park 시점 헤딩 변화 약 1.2°였다. 한 시도는 161 ms 수신 공백으로 제동·Park했고 새 시도로 같은 조향을 다시 측정했다.
+
+고속도로의 바퀴 UI는 Ego에서 Ctrl+클릭, `Driving Info`, `Add More Details` 순서로 열었다. 140 km/h 두 번째 반복에서 화면 PTS와 native UDP 수신 시각의 대표 프레임 차이는 최대 약 13 ms였다. 양쪽 횡가속도 피크 부근에서 네 바퀴 수직하중, 마찰 표시(1.00), 힘, 토크, RPM을 화면에 보존했다. 이 차이는 캡처 시각과 수신 시각 사이 값이며 UI 내부 갱신 지연은 미측정이다. 원본과 예시 프레임은 `artifacts/evaluation/mpc_pp_controlled_inputs_20261210/high_speed_paved/`에 있다. 새 속도별 슬립 구간은 확인된 주행 분할로 재평가한다. [MORAI 차량 정보 UI](https://help-morai-sim.scrollhelp.site/ko/morai-sim-drive/24.R1.0/ui-1)
