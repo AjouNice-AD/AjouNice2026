@@ -1,28 +1,36 @@
-# MORAI 고정 경로 PP·MPC A/B 실행
+# MORAI 고정 경로 PP·MPC 비교
 
-K-City의 코너 A·B를 동일한 경로, 출발 자세, 목표 속도로 반복한다. PP와 MPC 모두 기존 `longi_pi_autoware` 및 MORAI UDP 송신기를 사용한다. 이번 개발 시험은 `/localization/kinematic_state`에 동일한 MORAI GT odometry를 공급하고, 채점은 기록된 `/Ego_topic`으로 다시 계산한다. 코너 후보는 [PP 기록의 오차 분석](07-pp-baseline-corners.md)에서 가져왔다. 기존 Smooth 상태와 실제 planner의 재계획을 포함하는 시험은 이 고정 경로 비교 뒤에 [주행 실험 계획](04-driving-and-evaluation.md)에 따라 수행한다.
+K-City의 코너 A–E를 동일한 경로, 출발 자세, 목표 속도로 반복한다. PP와 MPC 모두 기존 `longi_pi_autoware` 및 MORAI UDP 송신기를 사용한다. 이번 개발 시험은 `/localization/kinematic_state`에 동일한 MORAI GT odometry를 공급하고, 채점은 기록된 `/Ego_topic`으로 다시 계산한다. 코너 후보는 [PP 기록의 오차 분석](07-pp-baseline-corners.md)에서 가져왔다. 기존 Smooth 상태와 실제 planner의 재계획을 포함하는 시험은 이 고정 경로 비교 뒤에 [주행 실험 계획](04-driving-and-evaluation.md)에 따라 수행한다.
 
 | 시험 | `wave_clean_05` 경로 시각 | 경로 길이 | 목표 속도 | 채점 영역 `map` 좌표 |
 | --- | ---: | ---: | ---: | --- |
 | A · 첫 좌회전 | +35.479 s | 95 m | 30 km/h | `(33.5, 194.0)`에서 16 m |
 | B · 중반 좌회전 | +140.256 s | 70 m | 34 km/h | `(132.5, 655.5)`에서 18 m |
+| B · 후속 속도 | +140.256 s | 94 m | 41 km/h | B와 동일 |
+| C · 중속 우회전 | +128.275 s | 96 m | 36 km/h | `(80.3, 641.7)`에서 14 m |
+| D · 고속 우회전 | +178.232 s | 140 m | 58 km/h | `(157.2, 886.0)`에서 16 m |
+| E · 고속 우회전 | +155.970 s | 162 m | 58 km/h | `(53.2, 748.5)`에서 17 m |
+
+A·B에서 30단계 키네마틱을 먼저 PP와 비교한다. 이후 A 및 B의 동결 속도별 반복 기록에서 horizon과 동역학 모드를 비교한다. D는 고속 개발 검증에 사용할 수 있다. C·E는 후보를 동결한 뒤 처음 주행하는 방향·속도 검증에 배정한다. 58 km/h 조건은 저속 시험을 통과한 뒤 단계적으로 속도를 올려 사용한다.
 
 ## 1. 경로 및 시나리오 동결
 
-`R_KR_PR_K-city_2025`와 `2023_Hyundai_Ioniq5`를 사용한다. `prepare`는 PP 완주 bag의 `/planning/trajectory` 한 장에서 경로를 추출한다. 경로에 목표 속도와 끝점까지 2 m/s² 감속 프로파일을 부여한다. `case.json`에 bag, 실제 snapshot 시각, 출발 자세, map 변환과 yaw 보정, 경로와 Scenario JSON 및 네트워크 sidecar의 SHA-256을 남긴다. 시뮬레이터 로더에 넣을 차량 초기 속도는 0 km/h다.
+`R_KR_PR_K-city_2025`와 `2023_Hyundai_Ioniq5`를 사용한다. `prepare`는 PP 완주 bag의 `/planning/trajectory` 한 장에서 경로를 추출한다. 목표 속도와 종점 감속 프로파일을 부여한다. D의 끝점 계획 감속도는 2.5 m/s²이고 다른 조건은 2 m/s²다. `case.json`에 bag, 실제 snapshot 시각, 출발 자세, map 변환과 yaw 보정, 경로와 Scenario JSON 및 네트워크 sidecar의 SHA-256을 남긴다. 시뮬레이터 로더에 넣을 차량 초기 속도는 0 km/h다.
 
 ROS Noetic, MORAI 브리지·GT·PP를 빌드한 지원 overlay, 대상 MPC를 빌드한 overlay를 같은 터미널에서 순서대로 `source`한다. 모든 실험 터미널에서 동일한 overlay와 아래 환경을 사용한다. `PYTHONPATH`에서 지원 overlay가 제공하는 `trajectory_batch_runner`와 `trajectory_validator`를 import할 수 있어야 한다.
 
 ```bash
 export AJOUNICE_ROOT=/home/jihun/AjouNice2026_mpc
 export MPC_AB="$AJOUNICE_ROOT/base_ws/src/control/mpc_lateral_controller/scripts/morai_ab.py"
-export MPC_CORNER=A  # B 실행 시 B로 지정
+export MPC_CORNER=A  # A, B, C, D, E 중 선택
 export MPC_BUNDLE="$AJOUNICE_ROOT/artifacts/evaluation/mpc_ab_${MPC_CORNER,,}_20261209"
 
 # 해당 경로에 bundle이 없을 때만 생성한다. PP와 MPC가 같은 bundle을 사용한다.
 python3 "$MPC_AB" prepare --repo-root "$AJOUNICE_ROOT" \
   --bag "$SEALED_PP_BAG" --corner "$MPC_CORNER" --output "$MPC_BUNDLE"
 ```
+
+B에서 41 km/h를 평가할 때는 `--target-speed-kph 41 --tail-m 60`을 추가하고 새 bundle을 사용한다. 코너 이후 거리를 늘려 채점 구간을 지날 때까지 감속 프로파일의 영향이 작도록 했다.
 
 업데이트한 설정과 설치 버전을 확인한다. `rospack find`로 각 package가 선택된 source/overlay의 package인지 점검하고, 구동 후 실제 `/proc/<pid>/exe`와 parameter dump를 기록한다. 경로를 새로 추출하거나 속도를 바꾸면 새 bundle로 기록하고 PP도 다시 달린다.
 
@@ -156,9 +164,25 @@ python3 "$MPC_AB" score --bundle "$MPC_BUNDLE" \
 
 `score`는 기록된 모든 Trajectory body를 고정 데이터와 비교한다. 첫 유효 제어 이후 raw `/Ego_topic`의 `morai_map` 위치·heading을 `map`으로 변환하고, 기존 `TrajectoryMatcher`로 경로 station·부호 있는 횡오차·heading 오차를 계산한다. 코너 영역은 **투영된 경로점**으로 정하므로 차량이 바깥으로 밀려나도 해당 구간 오차에 포함된다. 코너 내 1 m/s 이상 표본에서 RMS, 절댓값 p95와 최대를 산출한다. 종점 3 m, 실제 주행 거리 85% 이상, 0.25 m/s 이하가 0.25초 연속 확인되면 정차 완주로 표시한다. 충돌은 `/CollisionData` 관측 여부와 이벤트 여부를 함께 기록한다.
 
-`gt_tracking.csv`를 경로 station으로 맞춘 뒤 같은 station의 속도 차이 중앙값이 2 km/h 이하인 pair에서 코너 오차 개선을 비교한다. 좌회전에서는 진행 방향의 오른쪽이 코너 외측이므로 부호 있는 횡오차 시계열로 밀림을 확인한다. 저장한 `CtrlCmd`, steering, validity, 실패 이유, MPC timing으로 정차와 deadline을 점검한다. 저속 회귀와 독립 test 캠페인은 [최종 지표와 합격선](04-driving-and-evaluation.md)에 따라 판정한다.
+`compare_paired_runs.py`는 고정 경로의 채점 영역을 0.25 m 간격으로 정렬한다. 공통 경로 커버리지 80% 이상, 같은 위치의 속도 차이 중앙값 2 km/h 이내, 충돌 자료와 정차 완주가 확인된 pair를 비교한다. 외측 편차의 부호는 A·B에서 오른쪽, C–E에서 왼쪽이다. 같은 bundle에서 반복한 PP/MPC 쌍마다 `--pair`를 추가한다. `--require-repeats`를 적용하면 기본 3쌍 이상의 결과를 검사한다. 시간과 차로 외곽은 별도 게이트로 보고한다. [최종 지표와 합격선](04-driving-and-evaluation.md)
 
-v101의 고정 차로는 A `200889 → 200392 → 200178`, B `200315 → 200445 → 200311`이다. 아래 예시는 A다. 참조 자세의 차량 사각형이 모두 차로 안에 들어오는 것을 먼저 확인했고, 차로 경계까지 최소 여유는 A **0.267 m**, B **0.384 m**였다. 두 후보에는 같은 lanelet ID 및 차량 설정을 사용한다. `tracking_footprint.footprint_outside_samples`와 완료·샘플 커버리지를 함께 기록한다. 검사는 기록된 자세 간 이동과 교차로의 중첩 영역을 고려해 해석한다.
+```bash
+python3 "$AJOUNICE_ROOT/base_ws/src/control/mpc_lateral_controller/scripts/compare_paired_runs.py" \
+  --bundle "$MPC_BUNDLE" --pair "$PP_TRIAL/scored" "$MPC_TRIAL/scored" \
+  --timing --output "$MPC_TRIAL/paired.json"
+```
+
+v101에서 참조 자세의 차량 사각형이 모두 차로 안에 드는 것을 확인했다. 고정 lanelet ID와 참조 차체의 최소 여유는 다음과 같다.
+
+| 구간 | lanelet 순서 | 최소 여유 |
+| --- | --- | ---: |
+| A | `200889 → 200392 → 200178` | 0.267 m |
+| B · 두 속도 | `200315 → 200445 → 200311` | 0.384 m |
+| C | `200258 → 200261 → 200315 → 200445` | 0.202 m |
+| D | `201087 → 201086` | 0.620 m |
+| E | `200311` | 0.597 m |
+
+아래 예시는 A다. 두 후보에는 같은 lanelet ID 및 차량 설정을 사용한다. `tracking_footprint.footprint_outside_samples`와 완료·샘플 커버리지를 함께 기록한다. 기록된 자세 간 이동과 교차로의 중첩 영역을 고려해 해석한다.
 
 ```bash
 python3 "$AJOUNICE_ROOT/base_ws/src/control/mpc_lateral_controller/scripts/check_lane_footprint.py" \

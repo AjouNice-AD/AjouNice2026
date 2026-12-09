@@ -20,11 +20,25 @@ import yaml
 CORNERS = {
     "A": {
         "xy_m": (33.5, 194.0), "radius_m": 16.0, "snapshot_s": 35.48,
-        "lead_m": 60.0, "tail_m": 35.0, "speed_kph": 30.0,
+        "lead_m": 60.0, "tail_m": 35.0, "speed_kph": 30.0, "outside_sign": -1,
     },
     "B": {
         "xy_m": (132.5, 655.5), "radius_m": 18.0, "snapshot_s": 140.25,
-        "lead_m": 34.0, "tail_m": 36.0, "speed_kph": 34.0,
+        "lead_m": 34.0, "tail_m": 36.0, "speed_kph": 34.0, "outside_sign": -1,
+    },
+    "C": {
+        "xy_m": (80.3, 641.7), "radius_m": 14.0, "snapshot_s": 128.27,
+        "lead_m": 52.0, "tail_m": 44.0, "speed_kph": 36.0, "outside_sign": 1,
+    },
+    "D": {
+        "xy_m": (157.2, 886.0), "radius_m": 16.0, "snapshot_s": 178.23,
+        "lead_m": 70.0, "tail_m": 70.0, "speed_kph": 58.0, "outside_sign": 1,
+        "max_speed_kph": 60.0, "stop_decel_mps2": 2.5,
+    },
+    "E": {
+        "xy_m": (53.2, 748.5), "radius_m": 17.0, "snapshot_s": 155.97,
+        "lead_m": 80.0, "tail_m": 82.0, "speed_kph": 58.0, "outside_sign": 1,
+        "max_speed_kph": 60.0,
     },
 }
 REFERENCE_FIELDS = (
@@ -66,7 +80,7 @@ def bundled_reference(bundle):
     return manifest, table
 
 
-def extract_reference(bag_path, corner, snapshot_s, target_speed_kph):
+def extract_reference(bag_path, corner, snapshot_s, target_speed_kph, stop_decel_mps2):
     import rosbag
     import rospy
     from trajectory_validator.metrics import yaw_from_quaternion
@@ -108,7 +122,8 @@ def extract_reference(bag_path, corner, snapshot_s, target_speed_kph):
     clipped_s = np.linspace(start_s, end_s, math.ceil((end_s - start_s) / 0.25) + 1)
     position = [np.interp(clipped_s, station, data[:, i]) for i in range(3)]
     yaw = np.interp(clipped_s, station, np.unwrap(data[:, 3]))
-    speed = np.minimum(target_speed_kph / 3.6, np.sqrt(np.maximum(0.0, 2.0 * 2.0 * (end_s - clipped_s))))
+    remaining = np.maximum(0.0, end_s - clipped_s)
+    speed = np.minimum(target_speed_kph / 3.6, np.sqrt(2.0 * stop_decel_mps2 * remaining))
     acceleration = np.r_[np.diff(speed ** 2) / (2.0 * np.diff(clipped_s)), 0.0]
     elapsed = np.r_[0.0, np.cumsum(2.0 * np.diff(clipped_s) / (speed[:-1] + speed[1:]))]
     reference = np.column_stack((clipped_s - start_s, *position, yaw, speed, acceleration, elapsed))
@@ -126,14 +141,20 @@ def prepare(args):
     bundle = args.output.resolve()
     # The helpers resolve scenario output paths relative to the repository.
     bundle.relative_to(repo / "artifacts" / "evaluation")
-    corner = CORNERS[args.corner]
+    corner = dict(CORNERS[args.corner])
+    if args.tail_m is not None:
+        if not math.isfinite(args.tail_m) or args.tail_m <= corner["radius_m"]:
+            raise ValueError("tail length must extend beyond the corner radius")
+        corner["tail_m"] = args.tail_m
     speed = corner["speed_kph"] if args.target_speed_kph is None else args.target_speed_kph
-    if not math.isfinite(speed) or not 10.0 <= speed <= 42.0:
-        raise ValueError("use a finite target speed within the 10–42 km/h initial A/B envelope")
+    max_speed = corner.get("max_speed_kph", 42.0)
+    if not math.isfinite(speed) or not 10.0 <= speed <= max_speed:
+        raise ValueError(f"use a finite target speed between 10 and {max_speed:g} km/h for {args.corner}")
     snapshot_s = corner["snapshot_s"] if args.snapshot_s is None else args.snapshot_s
     if not math.isfinite(snapshot_s) or snapshot_s < 0.25:
         raise ValueError("invalid source snapshot offset")
-    actual_snapshot_s, points = extract_reference(bag_path, corner, snapshot_s, speed)
+    stop_decel = corner.get("stop_decel_mps2", 2.0)
+    actual_snapshot_s, points = extract_reference(bag_path, corner, snapshot_s, speed, stop_decel)
 
     bundle.mkdir(parents=True, exist_ok=False)
     reference_path = bundle / "reference.csv"
@@ -174,10 +195,12 @@ def prepare(args):
         "corner": args.corner,
         "corner_center_m": list(corner["xy_m"]),
         "corner_radius_m": corner["radius_m"],
+        "corner_outside_sign": corner["outside_sign"],
         "start_map": {"x": x, "y": y, "z": z, "yaw_rad": yaw},
         "end_map": {"x": points[-1, 1], "y": points[-1, 2]},
         "reference_length_m": float(points[-1, 0]),
         "target_speed_kph": speed,
+        "stop_decel_mps2": stop_decel,
         "initial_speed_kph": scenario_config["scenario_generation"]["initial_speed_kph"],
         "map_to_morai": {"xyz": transform["xyz"], "yaw_rad": transform["rpy"][2]},
         "heading_offset_deg": heading_offset_deg,
@@ -416,6 +439,7 @@ def main():
     prep.add_argument("--output", type=Path, required=True, help="new directory under artifacts/evaluation")
     prep.add_argument("--snapshot-s", type=float)
     prep.add_argument("--target-speed-kph", type=float)
+    prep.add_argument("--tail-m", type=float, help="override distance from corner center to the finish")
     prep.set_defaults(func=prepare)
 
     for name, operation in (("publish", publish), ("check-start", check_start)):
