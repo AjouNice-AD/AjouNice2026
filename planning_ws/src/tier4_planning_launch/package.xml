@@ -136,7 +136,6 @@
   <exec_depend>autoware_motion_velocity_road_user_stop_module</exec_depend>
   <exec_depend>autoware_motion_velocity_obstacle_cruise_module</exec_depend>
   <exec_depend>autoware_planning_validator_trajectory_checker</exec_depend>
-  <exec_depend>autoware_behavior_path_sampling_planner_module</exec_depend>
   <exec_depend>autoware_motion_velocity_out_of_lane_module</exec_depend>
   <exec_depend>autoware_behavior_velocity_traffic_light_module</exec_depend>
   <exec_depend>autoware_planning_validator_intersection_collision_checker</exec_depend>

@@ -90,3 +90,14 @@ ObstacleSlowDown·ObstacleStop의 포팅 당시 단독 launch와 테스트까지
 단독 노드 패키지와 ROS1 설정을 제거했다. 설치 감사와 대회 파라미터 일치를 확인했다. 029는 2회 중 2회 통과했으며 마지막 두 주행에서 A→B, 결승선, 충돌 0건, 필수 토픽 및 FATAL 검사를 통과했다. 마지막 두 주행의 새 ROS 오류 유형은 0건이다. 전체 실행 경로와 실패는 `planner_logs/analysis/planning_simplify_wave_20261209/path_sampler_retry_results.json`에 남겼다.
 - `20261209T050315_578007_wave_path_sampler_retry_01` PASS (SUCCESS)
 - `20261209T050903_348284_wave_path_sampler_retry_02` PASS (SUCCESS)
+
+
+### BPP `SamplingPlanner`
+
+주행 슬롯에 없던 매니저, 독립 패키지, 기본 launch와 재설치 참조를 제거했다. 출발 시 슬롯 구성과 다른 대회 파라미터는 직전과 일치한다. 029는 6회 중 4회 통과했으며 마지막 두 주행에서 A→B, 결승선, 충돌 0건, 필수 토픽 및 FATAL 검사를 통과했다. 마지막 두 주행의 새 ROS 오류 유형은 0건이다. 전체 실행 경로와 실패는 `planner_logs/analysis/planning_simplify_wave_20261209/bpp_sampling_results.json`에 남겼다.
+- `20261209T051613_653002_wave_bpp_sampling_01` PASS (SUCCESS)
+- `20261209T052202_029235_wave_bpp_sampling_02` REVIEW (COLLISION), 접촉 물체 [15]
+- `20261209T052637_236060_wave_bpp_sampling_03` PASS (SUCCESS)
+- `20261209T053231_074542_wave_bpp_sampling_04` REVIEW (COLLISION), 접촉 물체 [15]
+- `20261209T054026_417901_wave_bpp_sampling_05` PASS (SUCCESS)
+- `20261209T054627_946049_wave_bpp_sampling_06` PASS (SUCCESS)

@@ -82,7 +82,7 @@ TEST(FullBppNativeHost, EverySceneProviderIsDiscoverableAndConstructible)
     "autoware_behavior_path_planner_common",
     "autoware::behavior_path_planner::SceneModuleManagerInterface");
   for (const std::string suffix : {
-    "SideShiftModuleManager", "SamplingPlannerModuleManager", "StartPlannerModuleManager",
+    "SideShiftModuleManager", "StartPlannerModuleManager",
     "LaneChangeLeftModuleManager", "LaneChangeRightModuleManager", "GoalPlannerModuleManager",
     "DynamicObstacleAvoidanceModuleManager", "AvoidanceByLaneChangeModuleManager",
     "BidirectionalTrafficModuleManager", "StaticObstacleAvoidanceModuleManager"}) {

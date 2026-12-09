@@ -14,7 +14,6 @@ PLANNING = ['autoware_motion_utils', 'autoware_route_handler', 'autoware_behavio
             'autoware_behavior_path_goal_planner_module',
             'autoware_behavior_path_dynamic_obstacle_avoidance_module',
             'autoware_behavior_path_bidirectional_traffic_module',
-            'autoware_behavior_path_sampling_planner_module',
             'autoware_behavior_path_static_obstacle_avoidance_module',
             'autoware_behavior_path_external_request_lane_change_module',
             'autoware_behavior_path_start_planner_module',

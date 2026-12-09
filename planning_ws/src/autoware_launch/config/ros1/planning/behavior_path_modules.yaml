@@ -915,44 +915,6 @@ common:
 debug:
   enable_calculation_time_info: false
   id: 0
-preprocessing:
-  force_zero_initial_deviation: true
-  force_zero_initial_heading: true
-  smooth_reference_trajectory: false
-constraints:
-  hard:
-    max_curvature: 3.0
-    min_curvature: -3.0
-  soft:
-    lateral_deviation_weight: 1.0
-    length_weight: 1.0
-    curvature_weight: 2000.0
-    weights:
-    - 0.5
-    - 1.0
-    - 20.0
-sampling:
-  enable_frenet: true
-  enable_bezier: false
-  resolution: 0.5
-  previous_path_reuse_points_nb: 2
-  target_lengths:
-  - 20.0
-  - 40.0
-  nb_target_lateral_positions: 0
-  target_lateral_positions:
-  - -4.5
-  - -2.5
-  - 0.0
-  - 2.5
-  - 4.5
-  frenet:
-    target_lateral_velocities:
-    - -0.5
-    - 0.0
-    - 0.5
-    target_lateral_accelerations:
-    - 0.0
 slots:
 - slot1
 - slot2
@@ -1178,18 +1140,12 @@ dynamic_obstacle_avoidance:
   enable_rtc: false
   enable_simultaneous_execution_as_approved_module: true
   enable_simultaneous_execution_as_candidate_module: true
-sampling_planner:
-  enable_module: true
-  enable_rtc: false
-  enable_simultaneous_execution_as_approved_module: false
-  enable_simultaneous_execution_as_candidate_module: false
 launch_modules:
 - autoware::behavior_path_planner::StaticObstacleAvoidanceModuleManager
 - autoware::behavior_path_planner::DynamicObstacleAvoidanceModuleManager
 - autoware::behavior_path_planner::SideShiftModuleManager
 - autoware::behavior_path_planner::BidirectionalTrafficModuleManager
 - autoware::behavior_path_planner::StartPlannerModuleManager
-- autoware::behavior_path_planner::SamplingPlannerModuleManager
 - autoware::behavior_path_planner::GoalPlannerModuleManager
 - autoware::behavior_path_planner::LaneChangeRightModuleManager
 - autoware::behavior_path_planner::LaneChangeLeftModuleManager
