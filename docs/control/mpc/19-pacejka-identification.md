@@ -150,6 +150,8 @@ MATLAB 운동 정규화를 포함한 세 번째 적합에서 보류 B32의 0.5�
 
 별도 36 km/h KIAPI 학습 8회에서 MATLAB으로 뒤축 원점 강성 또는 요 관성을 바꿔 0.12초 운동을 적합했다. 뒤축 후보는 원점 강성 556→405 kN/rad, 요 관성 후보는 9,539→7,593 kg·m²였다. C36 독립 기록의 0.20초 요율 RMS는 기존 7.48°/s, 뒤축 후보 8.30°/s, 요 관성 후보 9.09°/s였다. 기존 C36 요 보정 관측기를 후보별로 다시 계산해도 진입·복원 모두 오차가 늘었다. D58에서 뒤축 후보의 공통 물리 범위에 머문 0.20초 예측은 140→66개로 줄었다. 두 변경은 적용하지 않았다. 결과는 `C36_native_single_pilot_20261210/live_result_kjkikvzn/rate_only_r2p5/axle_motion_identification/AXLE_MOTION_IDENTIFICATION_REPORT.md`에 있다.
 
+36 km/h의 큰 조향에서 유지 응답을 추가 식별했다. 같은 KIAPI 포장 위치에서 좌우 12°·16° 유지와 멀티사인 기동을 학습 16회, 별도 파형을 독립 검증 4회로 고정했다. 모든 주행이 무충돌·Park였고 조향 제한에 잘린 패킷은 0개였다. 실제 주 조향 지속은 0.233–0.533초였고 등록한 주 구간 296개 표본 가운데 266개가 기존 앞뒤 부호별 슬립 범위를 만족했다. ±12° 유지의 독립 네 학습 반복에서 화면 및 UDP 횡력으로 계산한 요가속도와 native 요율 변화의 차이가 부호별 약 **±1.04–1.05 rad/s²**로 재현됐다. 같은 타이어 힘 합과 실제 횡가속도는 가까웠다. 휠 힘의 축별 분포와 차체 요 운동 차이를 검증하기 위해 원본 Ego·Competition·조향·페달과 화면 영상을 보존했다. 원본은 `C36_native_single_pilot_20261210/live_result_kjkikvzn/rate_only_r2p5/kiapi_extended_dynamic_id/`에 있다.
+
 ## 재현과 적용
 
 1. `fit_pacejka.py --source-fit … --output-dir … --prepare-only`로 해시가 확인된 주행에서 `samples.csv`와 분할을 내보낸다. `--holdout-run ID EGO_CSV YAW_CSV`로 새 보류 주행을 추가한다.
