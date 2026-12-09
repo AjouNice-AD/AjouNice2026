@@ -77,6 +77,40 @@ TEST(MpcCore, UsesTheCorrectSteeringSignAndInitialRateLimit)
   EXPECT_NEAR(right.steering_rad, -left.steering_rad, 1e-4);
 }
 
+TEST(MpcCore, CalibratesTheForwardKinematicCurvatureResponse)
+{
+  constexpr double radius = 20.0;
+  std::vector<ReferencePoint> curve;
+  for (int i = 0; i <= 120; ++i) {
+    const double angle = i * 0.01;
+    curve.push_back({radius * std::sin(angle), radius * (1.0 - std::cos(angle)), angle, 4.0});
+  }
+  const auto & pose = curve[20];
+  auto settings = synthetic_lut_settings();
+  settings.model = "dynamic";
+  settings.dynamic_min_speed_mps = 6.0;
+  settings.steer_delay_s = 0.0;
+  settings.steer_tau_s = 0.0;
+  settings.max_steer_rate_radps = 15.0;
+  const VehicleState state{pose.x, pose.y, 0.20, 4.0, 0.0, 0.0};
+  const auto original = Controller(settings).step(curve, state, 0.02, 0.060);
+  settings.kinematic_forward_curvature_gain = 0.75;
+  const auto calibrated = Controller(settings).step(curve, state, 0.02, 0.060);
+  ASSERT_TRUE(original.valid) << original.failure_reason;
+  ASSERT_TRUE(calibrated.valid) << calibrated.failure_reason;
+  EXPECT_EQ(calibrated.active_model, "kinematic");
+  EXPECT_GT(calibrated.steering_rad, original.steering_rad);
+
+  settings.model = "kinematic";
+  settings.wheelbase_m = 4.0;
+  settings.kinematic_forward_curvature_gain = 1.0;
+  const auto equivalent = Controller(settings).step(curve, state, 0.02, 0.060);
+  ASSERT_TRUE(equivalent.valid) << equivalent.failure_reason;
+  EXPECT_NEAR(calibrated.steering_rad, equivalent.steering_rad, settings.solver_eps_abs);
+  settings.kinematic_forward_curvature_gain = 0.0;
+  EXPECT_THROW(Controller{settings}, std::invalid_argument);
+}
+
 TEST(MpcCore, KeepsThePreviewWhileReducingTheNumberOfSteeringVariables)
 {
   Settings settings;

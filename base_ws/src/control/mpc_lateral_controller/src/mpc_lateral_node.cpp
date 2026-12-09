@@ -209,6 +209,7 @@ private:
     param("mpc/solver_max_iter", settings_.solver_max_iter);
 
     param("vehicle/wheelbase_m", settings_.wheelbase_m);
+    param("vehicle/kinematic_forward_curvature_gain", settings_.kinematic_forward_curvature_gain);
     param("vehicle/front_overhang_m", settings_.front_overhang_m);
     if (!private_nh_.getParam("vehicle/max_steer_rad", settings_.max_steer_rad)) {
       double max_steer_deg = settings_.max_steer_rad * 180.0 / kPi;

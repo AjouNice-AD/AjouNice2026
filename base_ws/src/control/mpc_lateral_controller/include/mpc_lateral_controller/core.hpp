@@ -49,6 +49,7 @@ struct Settings
   double prediction_dt_s{0.05};
   double control_dt_s{0.02};
   double wheelbase_m{3.0};
+  double kinematic_forward_curvature_gain{1.0};
   double front_overhang_m{0.0};
   double max_steer_rad{0.6981317007977318};
   double max_steer_rate_radps{3.141592653589793};

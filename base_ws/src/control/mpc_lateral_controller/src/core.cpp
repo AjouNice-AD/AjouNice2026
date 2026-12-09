@@ -88,6 +88,11 @@ void validateSettings(const Settings & s)
   if (s.weight_front_lateral > 0.0 && !positive(s.front_overhang_m)) {
     throw std::invalid_argument("front lateral error cost requires a positive vehicle front overhang");
   }
+  if (!positive(s.kinematic_forward_curvature_gain) ||
+    !positive(s.wheelbase_m / s.kinematic_forward_curvature_gain))
+  {
+    throw std::invalid_argument("kinematic forward curvature gain must be finite and positive");
+  }
 
   const auto & speeds = s.steer_rate_weight_speed_mps;
   const auto & weights = s.steer_rate_weight_values;
@@ -352,9 +357,12 @@ Model makeModel(
       s.wheelbase_m + s.mass_kg * speed * speed / s.wheelbase_m *
       (s.lr_m / front - s.lf_m / rear));
   } else {
-    const double v_over_l = direction * speed / s.wheelbase_m;
+    // Fit forward yaw response to the actual wheel-angle signal without changing vehicle geometry.
+    const double curvature_gain = direction > 0 ? s.kinematic_forward_curvature_gain : 1.0;
+    const double v_over_l = direction * speed * curvature_gain / s.wheelbase_m;
     const double nominal_steering = std::clamp(
-      std::atan(direction * s.wheelbase_m * curvature), -s.max_steer_rad, s.max_steer_rad);
+      std::atan(direction * s.wheelbase_m * curvature / curvature_gain),
+      -s.max_steer_rad, s.max_steer_rad);
     const double tangent = std::tan(nominal_steering);
     const double slope = v_over_l * (1.0 + tangent * tangent);
     model.b(kHeadingError) = slope;
