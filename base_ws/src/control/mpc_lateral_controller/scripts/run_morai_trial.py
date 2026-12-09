@@ -170,6 +170,9 @@ def controller_wrapper(path, launch, arguments, use_smooth=False):
 
 
 def scenario_paths(bundle, manifest, scenario_dir):
+    native_map = manifest.get("morai_map")
+    if native_map and any(not manifest.get(key) for key in ("scenario_file", "scenario_sha256")):
+        raise ValueError("alternate-map trial needs a saved native MORAI scenario")
     names = [Path(manifest[field]).name for field in ("scenario_file", "network_file")]
     route = str(manifest["corner"])
     route_scenario = (
@@ -184,29 +187,44 @@ def scenario_paths(bundle, manifest, scenario_dir):
     for path, field in zip(paths, ("scenario_sha256", "network_sha256")):
         if sha256(path) != manifest[field]:
             raise ValueError(f"staged MORAI file differs from the bundle: {path}")
+    if native_map and (scenario_dir.name != native_map["name"]
+                       or json.loads(paths[0].read_text())["mapInfo"]["mapName"] != native_map["name"]):
+        raise ValueError("staged scenario and scenario directory must match the alternate native MORAI map")
     bundle_network = bundle / manifest["network_file"]
     if sha256(bundle_network) != manifest["network_sha256"]:
         raise ValueError("network sidecar in the trial bundle differs from its manifest")
     return paths
 
 
+def settled_road_offset(manifest):
+    if manifest.get("morai_map"):
+        offset = float(manifest["expected_settled_road_offset_m"])
+        if not math.isfinite(offset):
+            raise ValueError("alternate-map trial needs a finite settled road offset")
+        return offset
+    return (manifest["expected_morai_pose"]["z"] + manifest["map_to_morai"]["xyz"][2]
+            - manifest["start_map"]["z"])
+
+
 def road_surface_receipt(bundle, manifest, points):
     """Bind live pavement observations to the exact frozen route."""
     path = bundle / "road_surface.json"
     route = str(manifest["corner"])
+    native_map = manifest.get("morai_map")
     if not path.is_file():
-        if re.fullmatch(r"k[cr][0-9][a-z0-9]*", route):
+        if native_map or re.fullmatch(r"k[cr][0-9][a-z0-9]*", route):
             raise ValueError("generated routes need road_surface.json with MORAI pavement observations")
         return None
     proof = json.loads(path.read_text())
+    expected_map_name = native_map["name"] if native_map else "R_KR_PR_K-city_2025"
     if (proof.get("reference_sha256") != manifest["reference_sha256"]
-            or proof.get("map") != "R_KR_PR_K-city_2025"
-            or proof.get("source") != "MORAI parked visual survey"):
+            or proof.get("map") != expected_map_name
+            or proof.get("source") != "MORAI parked visual survey"
+            or (native_map and proof.get("native_map_id") != native_map["native_id"])):
         raise ValueError("road surface proof must match the current MORAI map and reference")
     import numpy as np
 
-    clearance = (manifest["expected_morai_pose"]["z"] + manifest["map_to_morai"]["xyz"][2]
-                 - manifest["start_map"]["z"])
+    clearance = settled_road_offset(manifest)
     positions = []
     for sample in proof.get("paved_samples", []):
         station = float(sample["station_m"])
@@ -315,8 +333,8 @@ def execute(args, repo, manifest, points, launch, launch_args):
     from morai_trial_monitor import TrialFailure, TrialMonitor
 
     require_isolated_master(args.master_uri)
-    scenario, network = scenario_paths(args.bundle, manifest, args.scenario_dir)
     surface = road_surface_receipt(args.bundle, manifest, points)
+    scenario, network = scenario_paths(args.bundle, manifest, args.scenario_dir)
     local_profile = repo / VALIDATOR_NETWORK_PROFILE
     if json.loads(network.read_text()) != json.loads(local_profile.read_text()):
         raise ValueError("staged network profile must match the local MORAI validator profile")
@@ -335,6 +353,17 @@ def execute(args, repo, manifest, points, launch, launch_args):
     }
     if surface:
         state["road_surface"] = surface
+    monitor_manifest = manifest
+    if manifest.get("morai_map"):
+        state["morai_map"] = manifest["morai_map"]
+        state["expected_settled_road_offset_m"] = settled_road_offset(manifest)
+        # The monitor derives its observed height profile from the expected Ego
+        # center height. MORAI's serialized init height may be above that pose.
+        settled_pose = {**manifest["expected_morai_pose"], "z": (
+            manifest["start_map"]["z"] + state["expected_settled_road_offset_m"]
+            - manifest["map_to_morai"]["xyz"][2]
+        )}
+        monitor_manifest = {**manifest, "expected_morai_pose": settled_pose}
     write_state(output, state)
     rosbag_path = output / "drive.bag"
     sensor_launch = [
@@ -352,7 +381,7 @@ def execute(args, repo, manifest, points, launch, launch_args):
         rospy.init_node(GATE[1:], disable_signals=True)
         if rospy.get_param("/use_sim_time", False):
             raise RuntimeError("the command watchdog requires the realtime ROS graph")
-        monitor = TrialMonitor(manifest, reference_message(points), monitor_road_height=bool(surface))
+        monitor = TrialMonitor(monitor_manifest, reference_message(points), monitor_road_height=bool(surface))
         stack.callback(monitor.close)
         record = start_process(stack, output, "record", [
             "rosbag", "record", "-O", str(rosbag_path), *BAG_TOPICS, f"__name:={RECORDER[1:]}",
@@ -527,11 +556,17 @@ def main():
         manifest, points = bundled_reference(args.bundle)
         launch, launch_args = candidate_launch(repo, args)
         if not args.execute_exclusive_morai:
-            print(json.dumps({
+            preflight = {
                 "model": args.model, "launch": str(launch), "arguments": {k: str(v) for k, v in launch_args.items()},
                 "corner": manifest["corner"], "reference_sha256": manifest["reference_sha256"],
                 "ros_master_uri": args.master_uri, "output": str(args.output),
-            }, indent=2))
+            }
+            if manifest.get("morai_map"):
+                preflight.update(morai_map=manifest["morai_map"], timeout_s=args.timeout_s,
+                                 planned_duration_s=manifest["reference_duration_s"],
+                                 native_scenario_present=bool(manifest.get("scenario_sha256")),
+                                 pavement_receipt_present=(args.bundle / "road_surface.json").is_file())
+            print(json.dumps(preflight, indent=2))
             return 0
         def stop_trial(_sig, _frame):
             raise KeyboardInterrupt

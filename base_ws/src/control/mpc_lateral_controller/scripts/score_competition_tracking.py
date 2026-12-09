@@ -189,7 +189,8 @@ def intervals(samples, gap_s):
     return spans
 
 
-def score_bag(bag_path, maximum_age_s, moving_gate_mps, max_z_difference_m):
+def score_bag(bag_path, maximum_age_s, moving_gate_mps, max_z_difference_m,
+              max_plan_distance_m, max_plan_heading_deg):
     parent = bag_path.parent
     events = [json.loads(line) for line in (parent/"events.jsonl").read_text().splitlines()]
     controller_event = one_event(events, "CONTROLLER_START", required=False)
@@ -226,6 +227,7 @@ def score_bag(bag_path, maximum_age_s, moving_gate_mps, max_z_difference_m):
     coverage_samples, solver_samples = [], []
     counts, models, statuses, route_checks, gear_counts = Counter(), Counter(), Counter(), {}, Counter()
     plan_source_lag, native_vs_control_pose = [], []
+    rejected_plan_distances, rejected_plan_headings = [], []
     closest_ego = None
     tf = latest_plan = odom = previous = first_owned_command_s = last_distinct_ego = None
     last_pp_error = last_gear = None
@@ -347,6 +349,14 @@ def score_bag(bag_path, maximum_age_s, moving_gate_mps, max_z_difference_m):
                     counts["moving_with_no_plan_within_elevation_limit"] += 1
                     coverage_samples.append((elapsed, "no_plan_within_elevation_limit"))
                     continue
+                plan_distance = match["projection_distance_m"]
+                plan_heading = abs(match["heading_error_deg"])
+                if plan_distance > max_plan_distance_m or plan_heading > max_plan_heading_deg:
+                    counts["moving_with_no_nearby_heading_aligned_plan"] += 1
+                    coverage_samples.append((elapsed, "no_nearby_heading_aligned_plan"))
+                    rejected_plan_distances.append(plan_distance)
+                    rejected_plan_headings.append(plan_heading)
+                    continue
                 coverage_samples.append((elapsed, "scored"))
                 if odom is not None and 0 <= when-odom[0] <= 0.10:
                     pose = odom[1]
@@ -392,12 +402,16 @@ def score_bag(bag_path, maximum_age_s, moving_gate_mps, max_z_difference_m):
         controller_window_s=end-first_owned_command_s if command_rx else None,
         gt_travel_m=travel, route_verified=route_checks,
         finish_native_sentinel=finish_sentinel, control_window_gear_counts=dict(gear_counts),
-        projection_method="closest nondegenerate segment, interpolated plotted plan pose yaw",
+        projection_method="closest nondegenerate segment at a compatible elevation, checked for XY and heading plausibility",
         moving_gate_mps=moving_gate_mps, max_plan_rx_age_s=maximum_age_s, coverage=dict(counts),
         gt_sample_weighting=("One receipt per burst of identical pose and motion within the "
                              "merge window. Native packet source time is unavailable in the bag."),
         gt_identical_burst_merge_window_s=EGO_BURST_WINDOW_S,
         max_native_to_plan_z_difference_m=max_z_difference_m,
+        max_native_to_plan_xy_distance_m=max_plan_distance_m,
+        max_native_to_plan_heading_difference_deg=max_plan_heading_deg,
+        rejected_plan_projections={"distance_m": stats(rejected_plan_distances),
+                                   "heading_difference_deg": stats(rejected_plan_headings)},
         unmatched_spans=uncovered_spans,
         unmatched_motion_or_pose_span_sum_s=sum(span["duration_s"] for span in uncovered_spans),
         span_max_sample_gap_s=interval_max_gap_s,
@@ -451,14 +465,18 @@ def main():
     parser.add_argument("--max-plan-rx-age", type=float, default=.25)
     parser.add_argument("--moving-gate-mps", type=float, default=1.)
     parser.add_argument("--max-plan-z-difference", type=float, default=2.)
+    parser.add_argument("--max-plan-distance-m", type=float, default=10.)
+    parser.add_argument("--max-plan-heading-deg", type=float, default=90.)
     args = parser.parse_args()
-    for option in ("max_plan_rx_age", "moving_gate_mps", "max_plan_z_difference"):
+    for option in ("max_plan_rx_age", "moving_gate_mps", "max_plan_z_difference",
+                   "max_plan_distance_m", "max_plan_heading_deg"):
         value = getattr(args, option)
         if not math.isfinite(value) or value <= 0.:
             parser.error(f"{option.replace('_', '-')} must be positive and finite")
     sanity()
     result, rows = score_bag(args.bag.resolve(), args.max_plan_rx_age, args.moving_gate_mps,
-                             args.max_plan_z_difference)
+                             args.max_plan_z_difference, args.max_plan_distance_m,
+                             args.max_plan_heading_deg)
     args.output.mkdir(exist_ok=False, parents=True)
     (args.output/"summary.json").write_text(json.dumps(result, indent=2, allow_nan=False)+"\n")
     if rows:
