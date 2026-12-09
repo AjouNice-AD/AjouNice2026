@@ -1,0 +1,59 @@
+# IONIQ 5 calibrated Pacejka MPC for K-City kr98351 with native gyro odometry.
+control_rate_hz: 50.0
+mpc:
+  dynamic_min_speed_mps: 6.0
+  fine_steering_steps: 0
+  horizon_steps: 30
+  model: dynamic_pacejka
+  prediction_dt_s: 0.05
+  solver_eps_abs: 1.0e-05
+  solver_eps_rel: 1.0e-05
+  solver_max_iter: 300
+  tail_block_steps: 1
+  weight_heading: 2.0
+  weight_lateral: 3.0
+  weight_steer: 0.1
+  weight_steer_rate: 0.9
+  steer_rate_weight_schedule:
+    speed_mps: [5.555555555555555, 7.777777777777778]
+    weights: [0.08, 0.9]
+  weight_terminal: 2.0
+publish_reserve_ms: 1.0
+solver_budget_ms: 8.0
+vehicle:
+  cf_nprad: 139205.0
+  cr_nprad: 834943.0
+  iz_kgm2: 9539.0
+  lf_m: 1.698952
+  lr_m: 1.301048
+  mass_kg: 1906.665
+  max_steer_rate_radps: 3.141592653589793
+  max_wheel_angle_deg: 40.0
+  steer_delay_s: 0.035678
+  steer_tau_s: 0.021925
+  wheelbase_m: 3.0
+  kinematic_forward_curvature_gain: 0.77
+vy_estimator:
+  use_cg_twist: true
+  max_abs_mps: 4.0
+  max_interval_s: 0.12
+  min_consistent_samples: 3
+  time_constant_s: 0.1
+  yaw_rate_filter_tau_s: 0.12
+pacejka:
+  min_speed_mps: 6
+  max_speed_mps: 16.67
+  front:
+    b_per_rad: 15.100475863013889
+    c: 1.3761913873693323
+    d_n: 6411.980829275968
+    e: -1.9319619284506384
+    min_slip_rad: -0.0916297857297023
+    max_slip_rad: 0.10035643198967395
+  rear:
+    b_per_rad: 44.828393299869965
+    c: 0.6892349703925018
+    d_n: 17999.989194945923
+    e: -1.9999999999999682
+    min_slip_rad: -0.013089969389957472
+    max_slip_rad: 0.013089969389957472
