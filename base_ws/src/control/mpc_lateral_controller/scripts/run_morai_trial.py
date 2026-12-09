@@ -225,11 +225,14 @@ def road_surface_receipt(bundle, manifest, points):
     import numpy as np
 
     clearance = settled_road_offset(manifest)
+    end_station = float(points[-1, 0])
+    station_rounding_m = 1e-9
     positions = []
     for sample in proof.get("paved_samples", []):
         station = float(sample["station_m"])
-        if not 0.0 <= station <= points[-1, 0]:
+        if not -station_rounding_m <= station <= end_station + station_rounding_m:
             raise ValueError("road surface observation has an invalid reference station")
+        station = max(0.0, min(station, end_station))
         image = (path.parent / sample["image"]).resolve()
         if not image.is_file() or sha256(image) != sample["image_sha256"]:
             raise ValueError("road surface observation image does not match its SHA-256")
@@ -242,7 +245,7 @@ def road_surface_receipt(bundle, manifest, points):
             raise ValueError(f"MORAI pavement or parked geometry is unverified at station {station:.2f}")
         positions.append(station)
     positions = sorted(set(positions))
-    if (len(positions) < 2 or positions[0] > 0.5 or points[-1, 0] - positions[-1] > 0.5
+    if (len(positions) < 2 or positions[0] > 0.5 or end_station - positions[-1] > 0.5
             or any(b - a > 25.0 for a, b in zip(positions, positions[1:]))):
         raise ValueError("MORAI pavement observations must cover the start, end and intervals of at most 25 m")
     return {"path": str(path.resolve()), "sha256": sha256(path), "checked_stations_m": positions}

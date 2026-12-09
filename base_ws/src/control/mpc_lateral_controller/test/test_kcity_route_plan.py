@@ -6,10 +6,13 @@ from tempfile import TemporaryDirectory
 import unittest
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from plan_kcity_routes import actual_coverage, cover_following, edge_destination, make_plan
 from morai_ab import REFERENCE_FIELDS, read_json, sha256, write_json
+from plan_kcity_routes import actual_coverage, cover_following, edge_destination, make_plan
+from run_morai_trial import road_surface_receipt
 
 
 def road(key, length):
@@ -23,6 +26,30 @@ def road(key, length):
 
 
 class DirectedRoutePlanTest(unittest.TestCase):
+    def test_pavement_receipt_accepts_only_rounding_beyond_station_endpoint(self):
+        with TemporaryDirectory() as work:
+            bundle = Path(work)
+            image = bundle / "park.png"
+            image.write_bytes(b"park photograph checksum fixture")
+            manifest = {"corner": "kr114", "reference_sha256": "reference-hash",
+                        "expected_morai_pose": {"z": 0.0}, "map_to_morai": {"xyz": [0., 0., 0.]},
+                        "start_map": {"z": 0.0}}
+            points = np.asarray([[0., 0., 0., 0.], [10., 10., 0., 0.]])
+            common = {"image": image.name, "image_sha256": sha256(image), "surface": "paved",
+                      "park_verified": True}
+            samples = [{**common, "station_m": 0., "parked_map_xyz_m": [0., 0., 0.]},
+                       {**common, "station_m": 10. + 1e-12, "parked_map_xyz_m": [10., 0., 0.]}]
+            receipt = {"map": "R_KR_PR_K-city_2025", "source": "MORAI parked visual survey",
+                       "reference_sha256": "reference-hash", "paved_samples": samples}
+            path = bundle / "road_surface.json"
+            write_json(path, receipt)
+            self.assertEqual(road_surface_receipt(bundle, manifest, points)["checked_stations_m"], [0., 10.])
+            path.unlink()
+            samples[-1]["station_m"] = 10.001
+            write_json(path, receipt)
+            with self.assertRaisesRegex(ValueError, "invalid reference station"):
+                road_surface_receipt(bundle, manifest, points)
+
     def test_covers_cycles_branches_and_untouched_direction(self):
         roads = {key: road(key, 10.0) for key in ("1+", "1-", "2+", "3+", "4+")}
         following = {("1+", "2+"), ("2+", "3+"), ("3+", "1+"), ("2+", "4+")}
