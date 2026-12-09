@@ -1,13 +1,13 @@
-    # MORAI 50 Hz 횡방향 MPC 설계
+# MORAI 50 Hz 횡방향 MPC
 
-대상 차량은 **`2023_Hyundai_Ioniq5`**, 맵은 **`R_KR_PR_K-city_2025`**, 관측한 MORAI는 Linux **`v.S4.251001.MolitComp03_Linux`** 빌드다. PP 입출력과 종방향 PI를 사용하는 50 Hz 키네마틱·다이나믹 MPC를 `control/mpc`에 구현했다. 기록 재생과 독립 ROS 검증을 마쳤으며, PP 대비 주행 성능과 최종 horizon은 MORAI 폐루프에서 판정한다. [현재 검증 결과](09-offline-benchmark.md)
+대상 차량은 **`2023_Hyundai_Ioniq5`**다. K-City 2025와 KIAPI를 주행했고, 관측한 MORAI는 Linux **`v.S4.251001.MolitComp03_Linux`** 빌드다. PP 입출력과 종방향 PI를 공유하는 50 Hz 횡 MPC를 `control/mpc`에 구현했다. 선형 다이나믹 바이시클은 `dynamic`, Pacejka 비선형 다이나믹 바이시클은 `dynamic_pacejka`로 선택한다. 후륜 슬립 계측 범위가 좁아 Pacejka의 현재 계수는 오프라인 검증용이다. [Pacejka 구현과 검증 상태](19-pacejka-identification.md)
 
 ## 제안하는 진행 순서
 
 1. **현재 PP의 입출력을 고정한다.** `/planning/trajectory`와 Smooth odometry를 사용해 타이어 조향각과 유효 신호를 내보낸다. 종방향 PI와 MORAI UDP 송신기는 공통으로 사용한다.
 2. **기존 PP 기록과 전용 입력으로 MORAI 차량 반응을 식별한다.** K-City와 대회 코스의 정상 주행은 PP와 기존 종방향 PI로 수집한다. PP 주행에서 부족한 조향 과도응답, 가감속과 큰 슬립 조건은 확인한 포장 시험로에서 계획 입력으로 채운다. 명령과 실제 바퀴각·페달·차체 응답을 동기화한다. [수집과 데이터 분할](06-data-pipeline.md)
 3. **분리한 기록으로 모델을 비교한다.** 먼저 키네마틱 예측의 오차를 측정하고, 다이나믹 바이시클은 바퀴별 횡력·슬립, 축하중과 yaw 응답으로 식별한다. 폐루프의 저속·정지, 조향 품질과 50 Hz 입출력은 고정 경로에서 검증한다. 현재 Smooth odometry의 횡속도는 상태 추정 품질도 확인한다.
-4. **닫힌 루프에서 채택을 결정한다.** 동일 경로·목표속도·초기조건에서 PP와 두 MPC를 비교한다. 다이나믹의 예측 개선이 필요한 구간에서 실제 추종 개선으로 이어지고 20 ms 주기를 지킬 때 채택한다.
+4. **폐루프에서 채택을 결정한다.** 동일 경로·목표속도·초기조건에서 PP와 선형·Pacejka MPC를 비교한다. 추종 개선, 조향 변화율, 20 ms 주기와 모델 범위 준수를 주행에서 판정한다.
 5. **횡방향 튜닝과 계측 범위를 검증한 뒤 종횡 통합으로 넘어간다.** 후속 패키지 이름은 `mpc_int_controller`다. 현재 횡 MPC와 기존 종방향 PI에서 검증한 입출력, 액추에이터 응답 및 한계 조건을 후속 모델의 기준으로 사용한다.
 
 ## 문서
@@ -31,6 +31,8 @@
 | [실제 계측과 비선형 후보 검증 상태](15-acquisition-and-lut-progress.md) | KIAPI와 140 km/h 실측, 요청 기동 원장, K-City 준비 경로와 LUT 한계 |
 | [기존 대회 풀스택 시나리오](16-competition-full-stack.md) | 대회 원본 bag과 시나리오, 횡제어기 교체, 실주행 데이터와 판정 |
 | [대회 주행 조향 진동 분석](17-competition-steering-oscillation.md) | 40 km/h 이상 실측 조향, 적용 설정, 같은 입력으로 한 오프라인 비교 |
+| [PP 기준 차량 식별과 반복 계측](18-pp-identification-results.md) | 새 대회 PP 기록, 독립 PP 주행의 모델 검증, 포장면 기동 반복 |
+| [Pacejka 식별과 검증](19-pacejka-identification.md) | MATLAB, 앞뒤 축별 Magic Formula, 보류 주행 비교, ROS 실행 조건 |
 
 ## 첫 평가에 사용할 구간과 데이터
 

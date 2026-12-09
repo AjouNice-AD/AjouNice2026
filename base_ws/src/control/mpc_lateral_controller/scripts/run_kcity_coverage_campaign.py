@@ -25,7 +25,7 @@ PROJECTOR = Path("kcity_map/lanelet_map/map_projector_info_v1.yaml")
 VEHICLE = Path("configs/vehicle/ioniq5.yaml")
 MPC_CONFIG = Path("base_ws/src/control/mpc_lateral_controller/config/ioniq5_effective_test.yaml")
 FOLLOWER_CONFIG = Path("base_ws/src/control/trajectory_follower/config")
-MODELS = ("pp", "kinematic", "dynamic", "dynamic_lut")
+MODELS = ("pp", "kinematic", "dynamic", "dynamic_lut", "dynamic_pacejka")
 
 
 class TrialStopped(RuntimeError):
@@ -91,6 +91,12 @@ def frozen_plan(args):
         configs["dynamic_lut"] = fingerprint(args.lut_config)
     if "dynamic_lut" in configs and configs["dynamic_lut"] is None:
         raise ValueError("dynamic_lut requires an explicit calibrated config")
+    if args.pacejka_config and "dynamic_pacejka" not in args.models:
+        raise ValueError("--pacejka-config requires the dynamic_pacejka model")
+    if "dynamic_pacejka" in configs:
+        if args.pacejka_config is None:
+            raise ValueError("dynamic_pacejka requires --pacejka-config")
+        configs["dynamic_pacejka"] = fingerprint(args.pacejka_config)
     return {
         "schema": 1, "repo_root": str(args.repo_root), "master_uri": args.master_uri,
         "scenario_dir": str(args.scenario_dir) if args.scenario_dir else None,
@@ -369,6 +375,7 @@ def main():
     parser.add_argument("--models", choices=MODELS, default=["pp", "dynamic"], nargs="+")
     parser.add_argument("--mpc-config", type=Path)
     parser.add_argument("--lut-config", type=Path)
+    parser.add_argument("--pacejka-config", type=Path)
     parser.add_argument("--smooth-launch", type=Path)
     parser.add_argument("--master-uri", required=True)
     parser.add_argument("--scenario-dir", type=Path)
@@ -391,7 +398,7 @@ def main():
         if args.bundle and args.speed_kph:
             raise ValueError("a frozen bundle already has its target speed")
         for name in ("repo_root", "campaign", "route_plan", "inventory", "extension_library",
-                     "mpc_config", "lut_config", "smooth_launch", "scenario_dir"):
+                     "mpc_config", "lut_config", "pacejka_config", "smooth_launch", "scenario_dir"):
             value = getattr(args, name)
             if value is not None:
                 setattr(args, name, value.resolve())

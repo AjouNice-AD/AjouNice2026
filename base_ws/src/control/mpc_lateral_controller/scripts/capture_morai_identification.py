@@ -186,8 +186,16 @@ class Acquisition:
         started = time.monotonic()
         row_index = 0
         next_tick = started
+        yaw = math.radians(initial["rpy_deg"][2])
+        left_x, left_y = -math.sin(yaw), math.cos(yaw)
+        initial_x, initial_y = initial["position_m"][:2]
         while time.monotonic() - started < rows[-1][0] + 0.1:
-            self.motion_state(initial)
+            state = self.motion_state(initial)
+            if self.opts.max_lateral_m is not None:
+                x, y = state["position_m"][:2]
+                lateral = left_x * (x - initial_x) + left_y * (y - initial_y)
+                if abs(lateral) > self.opts.max_lateral_m:
+                    raise RuntimeError("profile lateral guard exceeded")
             elapsed = time.monotonic() - started
             while row_index + 1 < len(rows) and rows[row_index + 1][0] <= elapsed:
                 row_index += 1
@@ -288,6 +296,10 @@ def parse_args():
         (args.max_speed_kph, args.max_displacement_m)
     ):
         parser.error("motion requires explicit speed/distance guards")
+    if args.max_lateral_m is not None and (
+        not math.isfinite(args.max_lateral_m) or args.max_lateral_m <= 0
+    ):
+        parser.error("lateral guard must be finite and positive")
     if args.target_speed_kph is not None and (
         not all(x is not None and math.isfinite(x) and x > 0 for x in
                 (args.target_speed_kph, args.max_lateral_m, args.target_hold_s, args.max_throttle))

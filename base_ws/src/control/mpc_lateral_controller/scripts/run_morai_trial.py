@@ -526,7 +526,8 @@ def main():
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--master-uri", required=True)
     parser.add_argument("--scenario-dir", type=Path, help="MORAI map folder containing the staged bundle")
-    parser.add_argument("--model", required=True, choices=("pp", "kinematic", "dynamic", "dynamic_lut"))
+    parser.add_argument("--model", required=True,
+                        choices=("pp", "kinematic", "dynamic", "dynamic_lut", "dynamic_pacejka"))
     parser.add_argument("--mpc-config", type=Path)
     parser.add_argument("--smooth-launch", type=Path,
                         help="isolated localization launch started after reset for the production Smooth input")
@@ -545,8 +546,10 @@ def main():
     args.bundle = args.bundle.resolve()
     args.output = args.output.resolve()
     args.mpc_config = args.mpc_config.resolve() if args.mpc_config else None
-    if args.model == "dynamic_lut" and (args.mpc_config is None or not args.mpc_config.is_file()):
-        parser.error("dynamic_lut requires an explicit calibrated --mpc-config")
+    if args.model in ("dynamic_lut", "dynamic_pacejka") and (
+        args.mpc_config is None or not args.mpc_config.is_file()
+    ):
+        parser.error(f"{args.model} requires an explicit calibrated --mpc-config")
     if args.smooth_launch:
         args.smooth_launch = args.smooth_launch.resolve()
         if not args.smooth_launch.is_file():

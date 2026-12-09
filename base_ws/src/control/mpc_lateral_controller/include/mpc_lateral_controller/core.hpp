@@ -1,6 +1,8 @@
 #ifndef MPC_LATERAL_CONTROLLER__CORE_HPP_
 #define MPC_LATERAL_CONTROLLER__CORE_HPP_
 
+#include "mpc_lateral_controller/pacejka.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -60,6 +62,11 @@ struct Settings
   TireForceCurve rear_tire_lut;
   double tire_lut_min_speed_mps{0.0};
   double tire_lut_max_speed_mps{0.0};
+
+  PacejkaParameters front_pacejka;
+  PacejkaParameters rear_pacejka;
+  double pacejka_min_speed_mps{0.0};
+  double pacejka_max_speed_mps{0.0};
 
   double weight_lateral{3.0};
   double weight_heading{2.0};

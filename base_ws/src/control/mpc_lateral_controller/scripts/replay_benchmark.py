@@ -320,7 +320,8 @@ def main(argv):
     parser.add_argument("--prediction-dt", type=float, default=0.05, help="Seconds per step")
     parser.add_argument("--fine-steering-steps", type=int, default=0)
     parser.add_argument("--tail-block-steps", type=int, default=1)
-    parser.add_argument("--model", choices=("kinematic", "dynamic"), default="kinematic")
+    parser.add_argument("--model", choices=("kinematic", "dynamic", "dynamic_lut", "dynamic_pacejka"),
+                        default="kinematic")
     parser.add_argument("--mpc-config", type=Path, help="Identified vehicle/controller YAML")
     parser.add_argument("--start", type=float, default=0.0, help="Start offset in each bag")
     parser.add_argument("--duration", type=float, help="Seconds of playback, default entire bag")
@@ -328,8 +329,8 @@ def main(argv):
     args = parser.parse_args(argv)
     if any(not shutil.which(name) for name in ("rosmaster", "roslaunch", "rosbag")):
         parser.error("Source the ROS and built MPC workspace setup.bash files first")
-    if args.model == "dynamic" and args.mpc_config is None:
-        parser.error("Dynamic replay requires explicit identified parameters in --mpc-config")
+    if args.model != "kinematic" and args.mpc_config is None:
+        parser.error(f"{args.model} replay requires explicit identified parameters in --mpc-config")
     if args.mpc_config is not None and not args.mpc_config.is_file():
         parser.error("--mpc-config does not exist")
     times = [args.start, args.warmup, args.prediction_dt]

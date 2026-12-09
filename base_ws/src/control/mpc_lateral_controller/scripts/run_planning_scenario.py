@@ -35,7 +35,8 @@ def verify_runner_seam(path):
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mpc-config', required=True, type=lambda value: Path(value).resolve(strict=True))
-    parser.add_argument('--model', choices=('kinematic', 'dynamic', 'dynamic_lut'), default='kinematic')
+    parser.add_argument('--model', choices=('kinematic', 'dynamic', 'dynamic_lut', 'dynamic_pacejka'),
+                        default='kinematic')
     parser.add_argument('--horizon-steps', type=int, default=30)
     parser.add_argument('--prediction-dt-s', type=float, default=0.05)
     parser.add_argument('--fine-steering-steps', type=int, default=0)

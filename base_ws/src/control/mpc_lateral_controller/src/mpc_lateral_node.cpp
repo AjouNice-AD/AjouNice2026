@@ -115,6 +115,16 @@ private:
     private_nh_.param(key, value, value);
   }
 
+  void readPacejkaAxle(const std::string & prefix, PacejkaParameters & axle)
+  {
+    private_nh_.param(prefix + "/b_per_rad", axle.b_per_rad, axle.b_per_rad);
+    private_nh_.param(prefix + "/c", axle.c, axle.c);
+    private_nh_.param(prefix + "/d_n", axle.d_n, axle.d_n);
+    private_nh_.param(prefix + "/e", axle.e, axle.e);
+    private_nh_.param(prefix + "/min_slip_rad", axle.min_slip_rad, axle.min_slip_rad);
+    private_nh_.param(prefix + "/max_slip_rad", axle.max_slip_rad, axle.max_slip_rad);
+  }
+
   void readParameters()
   {
     param("shadow", shadow_);
@@ -160,6 +170,11 @@ private:
       param("tire_lut/front/force_n", settings_.front_tire_lut.force_n);
       param("tire_lut/rear/slip_rad", settings_.rear_tire_lut.slip_rad);
       param("tire_lut/rear/force_n", settings_.rear_tire_lut.force_n);
+    } else if (settings_.model == "dynamic_pacejka") {
+      param("pacejka/min_speed_mps", settings_.pacejka_min_speed_mps);
+      param("pacejka/max_speed_mps", settings_.pacejka_max_speed_mps);
+      readPacejkaAxle("pacejka/front", settings_.front_pacejka);
+      readPacejkaAxle("pacejka/rear", settings_.rear_pacejka);
     }
     param("mpc/weight_lateral", settings_.weight_lateral);
     param("mpc/weight_heading", settings_.weight_heading);

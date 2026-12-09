@@ -1,0 +1,46 @@
+# MATLAB Pacejka 모델과 50 Hz 횡 MPC
+
+| 모델 | ROS `model` | 예측에서 쓰는 횡력 |
+| --- | --- | --- |
+| 선형 다이나믹 바이시클 | `dynamic` | 앞뒤 축별 유효 코너링 강성과 슬립각의 곱 |
+| Pacejka 다이나믹 바이시클 | `dynamic_pacejka` | 앞뒤 축별 4계수 Magic Formula |
+
+두 모드는 동일한 ROS 궤적과 odometry에서 타이어 조향각을 계산한다. 제어 주기는 20 ms이고 종방향은 기존 PI가 맡는다. Pacejka는 측정한 슬립 범위에서 `Fy = D sin(C atan(Bα − E(Bα − atan(Bα))))`를 계산한다. 여기서 `α`는 rad, `Fy`와 `D`는 N이고 원점 기울기는 `BCD`다. RK4로 조향 지연·차체 횡속도·yaw를 적분하고 해석적 기울기로 OSQP에 넣을 국소 선형 예측을 만든다. 해를 다시 비선형 모델에 넣어 측정 범위를 벗어나는지 확인한다. `dynamic_pacejka`에는 별도의 속도·슬립 보정 YAML이 필요하다. [Magic Formula 원 논문](https://doi.org/10.1080/00423119208969994)
+
+## 실제 계측과 적합
+
+PP와 기존 PI 주행에서 받은 네 바퀴 슬립·횡력, Ego 실제 바퀴각 및 GT 운동, 독립 yaw 입력을 정렬한다. 같은 축의 두 타이어 힘을 축 단위로 합치고 조향 부호·차체 좌표를 맞춘다. 주행 단위로 학습과 보류를 나누며, 학습에서 여러 주행이 채운 연속 슬립 구간만 적합에 쓴다. 주행별로 슬립 구간에 가중치를 배분해 거의 직진인 표본이 적합을 지배하는 현상을 줄인다.
+
+이 PC의 **MATLAB R2026a**에서 **Optimization Toolbox의 `lsqnonlin`**을 `matlab -batch`로 실행했다. Vehicle Dynamics Blockset과 Simulink는 설치돼 있다. System Identification Toolbox와 Extended Tire Features의 클래스는 현재 MATLAB 경로에서 확인되지 않았다. 학습 주행 11개에서 축별 유효 계수를 적합했고, 별도 보류 주행에서 실제 힘과 예측을 계산했다. [MathWorks `lsqnonlin`](https://www.mathworks.com/help/optim/ug/lsqnonlin.html) · [Vehicle Dynamics Blockset `tireModel.fit`](https://www.mathworks.com/help/vdynblks/ug/tiremodel.fit.html)
+
+| 축 | 측정한 부호별 슬립 구간 | 힘 RMS 오차, 소각도 선형 → Pacejka | Pacejka의 제약 경계 |
+| --- | --- | ---: | --- |
+| 전륜 | −4.00° ~ +3.75° | 1,545 → 1,493 N | E가 하한 |
+| 후륜 | −0.75° ~ +0.50° | 717 → 698 N | C와 E가 하한 |
+
+현재 후보는 평가용 속도 범위를 6.00–16.67 m/s로 제한했다. 후륜은 관측한 슬립 안에서 최대 횡력을 확인하지 못했다. 힘 곡선의 보류 오차는 줄었으나, 새 대회 PP `005`의 1.5 s 예측에서 횡위치 오차는 커졌다. 축 힘의 비교에는 같은 표본을 사용하고, 차체 예측에서는 두 모델이 공통으로 평가 가능한 창에 한해 비교했다.
+
+| 보류 주행 | 예측 구간 | 양쪽 모델 공통 / 속도 적격 창 | 횡위치 RMS, 유효 선형 → Pacejka |
+| --- | ---: | ---: | ---: |
+| 새 대회 PP `005` | 0.5 s | 293 / 538 | 1.00 → 1.27 cm |
+| 새 대회 PP `005` | 1.0 s | 178 / 419 | 3.87 → 3.84 cm |
+| 새 대회 PP `005` | 1.5 s | 111 / 346 | 8.17 → 9.21 cm |
+| 보류 B32 | 0.5 s | 14 / 32 | 1.11 → 0.79 cm |
+| 보류 B32 | 1.5 s | 0 / 7 | — |
+| 보류 과거 PP `100` | 1.5 s | 107 / 385 | 8.56 → 10.41 cm |
+
+## ROS 기록 재생
+
+릴리스 빌드에서 코어 테스트 12개를 통과했다. K-City 41 km/h PP 차로 변경 세 건을 별도 ROS master에서 재생했다. 측정 3,040틱에서 20 ms 초과는 0건이었다. 유효 출력을 낸 틱의 release→publish p99는 반복별 0.768/0.718/0.709 ms였고, 가장 긴 관측은 0.852 ms였다. 재생은 조향 명령이 시뮬레이터로 연결되지 않은 shadow 실행이다. 비선형 모드에서 최적화 해의 슬립 범위 초과가 88회, 기존 조향 계획의 범위 초과가 15회, 횡속도 상태 누락이 5회 집계됐다. 추가 진단에서 최적화 해의 범위 초과는 주로 0.45–0.55초 예측 지점에서 후륜의 +0.50° 한계를 넘은 경우였다.
+
+새 대회 PP `005`의 197–242초 재생은 96.1 km/h에 도달했다. 현재 Pacejka 속도 범위를 넘은 실패가 942회였고, 제어 주기 초과는 0건이었다. 결과는 `artifacts/evaluation/mpc_pacejka_native_replay_20261210/`에 있다.
+
+## 재현과 적용
+
+1. `fit_pacejka.py --source-fit … --output-dir … --prepare-only`로 해시가 확인된 주행에서 `samples.csv`와 분할을 내보낸다. `--holdout-run ID EGO_CSV YAW_CSV`로 새 보류 주행을 추가한다.
+2. MATLAB에서 `fit_pacejka_matlab(samplesCsv, outputDir, [minSpeed maxSpeed])`를 실행한다. 속도 범위 단위는 m/s다. 그래프와 계수 JSON, 설정 YAML을 생성한다.
+3. `fit_pacejka.py`에 같은 원본·분할과 `--external-parameters-yaml` 및 `--linear-parameters CF CR IZ`를 넘겨 차체 예측을 비교한다. 선형 모델의 유효 동역학 계수와 소각도 힘 기울기는 서로 다른 적합 결과다.
+4. 식별한 차량·조향·MPC 값이 있는 `ioniq5_effective_test.yaml`의 복사본에 생성 YAML의 `pacejka` 절을 추가한다. 독립 ROS 재생에는 `replay_benchmark.py --model dynamic_pacejka --mpc-config …`로 전체 설정을 넘긴다. 측정 범위를 넘기는 속도와 슬립, 상태 누락은 진단 토픽에 실패 사유를 남긴다.
+5. 실제 주행은 [공통 합격선](04-driving-and-evaluation.md)에 따라 PP 및 선형 MPC와 반복 비교한다. 큰 후륜 슬립이 반복 관측된 포장면, 중고속 좌우, 선회 중 가감속과 휠 하중을 추가 계측해 유효 범위를 넓힌다.
+
+실험 원본과 그림은 이 PC의 `artifacts/evaluation/mpc_pacejka_matlab_20261210/weighted/` 및 `artifacts/evaluation/mpc_pacejka_20261210/matlab_weighted_holdout/`에 있다. 축별 그래프는 `heldout_axle_force.png`, 차체 예측 그래프는 `heldout_vehicle_rollout.png`, 정확한 값과 보류 집합은 `pacejka_fit.json`에서 확인할 수 있다.

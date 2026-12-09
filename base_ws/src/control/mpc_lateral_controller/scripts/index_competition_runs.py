@@ -184,7 +184,8 @@ def index_attempt(bag_path, run_dir, label):
     route_verified = summary.get("route_a_to_b_verified")
     route_evidence_source = "runner_summary" if route_verified is not None else None
     route_events = []
-    if route_verified is None and controller_kind == "lateral_mpc" and ROUTE_STATUS_TOPIC in metadata["topics"]:
+    if (route_verified is None and controller_kind in ("pure_pursuit", "lateral_mpc")
+            and ROUTE_STATUS_TOPIC in metadata["topics"]):
         end_event = finish or next(
             (event for event in completion_events if event["event"] == "RUN_FINISHED"), {}
         )
