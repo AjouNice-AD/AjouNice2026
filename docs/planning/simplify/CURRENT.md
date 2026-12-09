@@ -83,3 +83,10 @@ ObstacleSlowDown·ObstacleStop의 포팅 당시 단독 launch와 테스트까지
 독립 패키지, 범용 MVP 기본 목록, 단독 launch와 ROS1 설정을 제거했다. 대회 파라미터 차이는 사용하지 않던 SlowDown 설정 40개 제거다. 029는 2회 중 2회 통과했으며 마지막 두 주행에서 A→B, 결승선, 충돌 0건, 필수 토픽 및 FATAL 검사를 통과했다. 마지막 두 주행의 새 ROS 오류 유형은 0건이다. 전체 실행 경로와 실패는 `planner_logs/analysis/planning_simplify_wave_20261209/wave_slowdown.json`에 남겼다.
 - `20261209T041445_702732_wave_slowdown_01` PASS (SUCCESS)
 - `20261209T042035_612884_wave_slowdown_02` PASS (SUCCESS)
+
+
+### 단독 `autoware_path_sampler`
+
+단독 노드 패키지와 ROS1 설정을 제거했다. 설치 감사와 대회 파라미터 일치를 확인했다. 029는 2회 중 2회 통과했으며 마지막 두 주행에서 A→B, 결승선, 충돌 0건, 필수 토픽 및 FATAL 검사를 통과했다. 마지막 두 주행의 새 ROS 오류 유형은 0건이다. 전체 실행 경로와 실패는 `planner_logs/analysis/planning_simplify_wave_20261209/path_sampler_retry_results.json`에 남겼다.
+- `20261209T050315_578007_wave_path_sampler_retry_01` PASS (SUCCESS)
+- `20261209T050903_348284_wave_path_sampler_retry_02` PASS (SUCCESS)
