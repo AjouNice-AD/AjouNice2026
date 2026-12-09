@@ -27,6 +27,9 @@ struct VehicleState
   double vy{0.0};  // Body-frame lateral velocity at the rear axle.
   double yaw_rate{0.0};
   bool vy_valid{true};
+  double motion_sample_time_s{0.0};
+  double motion_sample_yaw_rate{0.0};
+  double motion_sample_age_s{0.0};
 };
 
 struct TireForceCurve
@@ -69,6 +72,7 @@ struct Settings
   double pacejka_min_speed_mps{0.0};
   double pacejka_max_speed_mps{0.0};
   bool pacejka_recover_warm_start{false};
+  double pacejka_max_yaw_bias_radps2{0.0};
 
   double weight_lateral{3.0};
   double weight_heading{2.0};
@@ -99,6 +103,7 @@ struct Result
   int iterations{0};
   int control_variables{0};
   int pacejka_anchor_retry{0};  // One-based index of the alternate anchor used for the QP.
+  double pacejka_yaw_bias_radps2{0.0};
   std::string failure_reason;
   std::string solver_status;
   std::string active_model;

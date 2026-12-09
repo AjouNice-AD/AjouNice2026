@@ -391,6 +391,34 @@ TEST(MpcCore, PacejkaCanRecoverAnUnsupportedFutureWarmStartWithoutRelaxingLimits
     0.02 * settings.max_steer_rate_radps);
 }
 
+TEST(MpcCore, PacejkaYawBiasUsesFreshMeasurementsAndResetsAcrossGaps)
+{
+  auto settings = synthetic_pacejka_settings();
+  settings.front_pacejka = {0.8, 1.3, 1000.0, 0.0, -0.6, 0.6};
+  settings.rear_pacejka = settings.front_pacejka;
+  settings.pacejka_max_yaw_bias_radps2 = 0.15;
+  Controller controller(settings);
+  const auto path = straight_reference();
+  VehicleState state{5.0, 0.0, 0.0, 8.0, 0.0, 0.0};
+  for (int tick = 0; tick < 25; ++tick) {
+    state.motion_sample_time_s = 1.0 + 0.02 * tick;
+    state.motion_sample_yaw_rate = -0.04 * tick;
+    const auto output = controller.step(path, state, 0.02, 0.06);
+    ASSERT_TRUE(output.valid) << output.failure_reason;
+    if (tick < 10) {
+      EXPECT_DOUBLE_EQ(output.pacejka_yaw_bias_radps2, 0.0);
+    }
+    if (tick >= 15) {
+      EXPECT_DOUBLE_EQ(output.pacejka_yaw_bias_radps2, -0.15);
+    }
+    state.x += 0.16;
+  }
+  state.motion_sample_yaw_rate = 0.5;
+  EXPECT_DOUBLE_EQ(controller.step(path, state, 0.02, 0.06).pacejka_yaw_bias_radps2, -0.15);
+  state.motion_sample_time_s += 0.10;
+  EXPECT_DOUBLE_EQ(controller.step(path, state, 0.02, 0.06).pacejka_yaw_bias_radps2, 0.0);
+}
+
 TEST(MpcCore, PacejkaBacktracksToASupportedSteeringSequence)
 {
   auto settings = synthetic_pacejka_settings();

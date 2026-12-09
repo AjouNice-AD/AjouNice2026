@@ -13,6 +13,8 @@
 
 K-City `200311+` S자의 55 km/h 목표 시험에 사용한 [Pacejka 설정](config/ioniq5_pacejka_kr311_trial.yaml)은 `morai_validation_odometry.launch` 및 순정 PI와 함께 실행했다. 같은 시험의 PP·선형 결과와 운행 범위는 [S자 경로 결과](../../../../docs/control/mpc/20-dynamic-pilots.md#대회-도로에서의-별도-55-kmh-시험)에 있다.
 
+[B32 급회전](config/ioniq5_pacejka_b32_trial.yaml)과 [D58 완만한 고속 우회전](config/ioniq5_pacejka_d58_trial.yaml) 후보도 같은 검증 odometry와 순정 PI를 사용한다. B32의 `vy_estimator/use_cg_twist`는 native Ego에서 보존된 CG 횡속도를 쓰므로 검증용 `/localization/kinematic_state`에 연결한다. `pacejka/max_yaw_bias_radps2`는 실제 native 요율을 사용해 예측을 제한적으로 보정한다. 해당 수신 토픽은 `pacejka/morai_gyro_topic`이며 기본값은 `/competition/raw_twist`다. 기본 설정에서는 요 보정을 끄고 위치 차분 횡속도를 사용한다. [급회전 및 우회전 실측](../../../../docs/control/mpc/20-dynamic-pilots.md)
+
 ## 기존 대회 시나리오에서 횡 MPC 실행
 
 `scripts/run_planning_scenario.py`는 Planning Scenario Validator의 시나리오 로드, 경로 요청, 제동으로 대기하는 절차, ROS bag 녹화와 판정을 이용한다. 기존 PP를 횡 MPC로 교체하는 지점은 `pp_pi_autoware.launch` 호출 한 곳이다. 기존 종방향 PI와 MORAI UDP 송신기를 사용하고, 측위 방식에 따라 원래 제어기와 같은 odometry 토픽을 구독한다.

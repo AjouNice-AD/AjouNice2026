@@ -2,6 +2,7 @@
 
 #include <autoware_planning_msgs/Trajectory.h>
 #include <geometry_msgs/PoseStamped.h>
+#include <geometry_msgs/TwistStamped.h>
 #include <nav_msgs/Odometry.h>
 #include <ros/ros.h>
 #include <std_msgs/Bool.h>
@@ -26,6 +27,8 @@ constexpr double kMilliseconds = 1000.0;
 constexpr double kVyMinUpdateIntervalS = 0.003;
 constexpr double kVyMinBaselineS = 0.035;
 constexpr std::size_t kVyHistoryCapacity = 16;
+constexpr double kGyroToOdometryMaxAgeS = 0.05;
+constexpr double kYawObservationMaxAgeS = 0.10;
 
 std::string normalizedFrame(const std::string & frame)
 {
@@ -82,7 +85,7 @@ public:
       shadow_ ? "shadow/failure_reason" : failure_topic_, 1);
     target_pub_ = output.advertise<geometry_msgs::PoseStamped>(
       shadow_ ? "shadow/target_point" : target_topic_, 1);
-    timing_message_.data.resize(13);
+    timing_message_.data.reserve(17);
     timing_pub_ = private_nh_.advertise<std_msgs::Float64MultiArray>("debug/timing", 10);
     status_pub_ = private_nh_.advertise<std_msgs::String>("debug/solver_status", 10);
     model_pub_ = private_nh_.advertise<std_msgs::String>("debug/active_model", 10);
@@ -94,6 +97,10 @@ public:
     trajectory_sub_ = nh_.subscribe(
       trajectory_topic_, 1, &MpcLateralNode::trajectoryCallback, this,
       ros::TransportHints().tcpNoDelay());
+    if (settings_.pacejka_max_yaw_bias_radps2 > 0.0) {
+      gyro_sub_ = nh_.subscribe(morai_gyro_topic_, 16, &MpcLateralNode::gyroCallback, this,
+        ros::TransportHints().tcpNoDelay());
+    }
     state_sub_ = nh_.subscribe(
       state_topic_, 4, &MpcLateralNode::stateCallback, this,
       ros::TransportHints().tcpNoDelay());
@@ -105,6 +112,7 @@ public:
         << " rate_hz=" << rate_hz_ << " horizon=" << settings_.horizon_steps
         << " x " << settings_.prediction_dt_s << "s"
         << " trajectory=" << trajectory_topic_ << " state=" << state_topic_
+        << " lateral_velocity=" << (use_cg_twist_ ? "cg_twist" : "pose_displacement")
         << " steering=" << steer_pub_.getTopic());
   }
 
@@ -151,6 +159,7 @@ private:
     param("safety/pose_jump/max_acceleration_mps2", pose_jump_max_acceleration_mps2_);
     param("safety/pose_jump/brake_duration_s", pose_jump_hold_s_);
 
+    param("vy_estimator/use_cg_twist", use_cg_twist_);
     param("vy_estimator/time_constant_s", vy_filter_tau_s_);
     param("vy_estimator/yaw_rate_filter_tau_s", yaw_rate_filter_tau_s_);
     param("vy_estimator/max_interval_s", vy_max_interval_s_);
@@ -174,6 +183,8 @@ private:
       param("pacejka/min_speed_mps", settings_.pacejka_min_speed_mps);
       param("pacejka/max_speed_mps", settings_.pacejka_max_speed_mps);
       param("pacejka/recover_warm_start", settings_.pacejka_recover_warm_start);
+      param("pacejka/max_yaw_bias_radps2", settings_.pacejka_max_yaw_bias_radps2);
+      param("pacejka/morai_gyro_topic", morai_gyro_topic_);
       readPacejkaAxle("pacejka/front", settings_.front_pacejka);
       readPacejkaAxle("pacejka/rear", settings_.rear_pacejka);
     }
@@ -219,7 +230,8 @@ private:
       !positive(vy_filter_tau_s_) || !positive(vy_max_interval_s_) ||
       vy_max_interval_s_ < kVyMinBaselineS ||
       !std::isfinite(yaw_rate_filter_tau_s_) || yaw_rate_filter_tau_s_ < 0.0 ||
-      !positive(vy_max_abs_mps_) || vy_min_consistent_samples_ < 2)
+      !positive(vy_max_abs_mps_) || vy_min_consistent_samples_ < 2 ||
+      (settings_.pacejka_max_yaw_bias_radps2 > 0.0 && (morai_gyro_topic_.empty() || !use_cg_twist_)))
     {
       throw std::invalid_argument("invalid MPC ROS timing, freshness, or state-estimation parameters");
     }
@@ -237,6 +249,8 @@ private:
       trajectory_not_before_ = ros::Time{};
       state_stamp_ = ros::Time{};
       relocation_hold_until_ = ros::SteadyTime{};
+      gyro_history_size_ = 0;
+      gyro_history_next_ = 0;
       resetVy();
       resetController();
     }
@@ -357,6 +371,38 @@ private:
     }
   }
 
+  void gyroCallback(const geometry_msgs::TwistStamped::ConstPtr & message)
+  {
+    observeRosTime(ros::Time::now());
+    if (message->header.stamp.isZero() ||
+      normalizedFrame(message->header.frame_id) != state_child_frame_ ||
+      !std::isfinite(message->twist.angular.z))
+    {
+      return;
+    }
+    // MORAI Competition reports angular velocity in clockwise degrees per second.
+    gyro_history_[gyro_history_next_] = {message->header.stamp, -message->twist.angular.z * kPi / 180.0};
+    gyro_history_next_ = (gyro_history_next_ + 1) % gyro_history_.size();
+    gyro_history_size_ = std::min(gyro_history_size_ + 1, gyro_history_.size());
+  }
+
+  void associateGyro(const ros::Time & state_stamp, VehicleState & state) const
+  {
+    const GyroSample * latest = nullptr;
+    for (std::size_t i = 0; i < gyro_history_size_; ++i) {
+      const auto index = (gyro_history_next_ + gyro_history_.size() - 1 - i) % gyro_history_.size();
+      const auto & sample = gyro_history_[index];
+      const double age = (state_stamp - sample.stamp).toSec();
+      if (age >= 0.0 && age <= kGyroToOdometryMaxAgeS && (!latest || sample.stamp > latest->stamp)) {
+        latest = &sample;
+      }
+    }
+    if (latest) {
+      state.motion_sample_time_s = latest->stamp.toSec();
+      state.motion_sample_yaw_rate = latest->yaw_rate;
+    }
+  }
+
   void stateCallback(const nav_msgs::Odometry::ConstPtr & message)
   {
     const ros::SteadyTime received = ros::SteadyTime::now();
@@ -406,7 +452,9 @@ private:
       } else if (
         settings_.model != "kinematic" && dt >= kVyMinUpdateIntervalS && dt <= vy_max_interval_s_)
       {
-        updateVy(next, message->header.stamp, dt);
+        if (!use_cg_twist_) {
+          updateVy(next, message->header.stamp, dt);
+        }
         if ((received - state_received_).toSec() <= vy_max_interval_s_) {
           yaw_rate_update_s = dt;
         }
@@ -421,15 +469,26 @@ private:
     next.vy = filtered_vy_;
     next.vy_valid = vy_consistent_samples_ >= vy_min_consistent_samples_;
     if (settings_.model != "kinematic") {
+      if (use_cg_twist_) {
+        const double cg_vy = message->twist.twist.linear.y * velocity_scale_;
+        next.vy_valid = std::isfinite(cg_vy) && std::abs(cg_vy) <= vy_max_abs_mps_;
+        // VehicleState represents rear-axle motion; native MORAI twist is at the CG.
+        next.vy = next.vy_valid ? cg_vy - settings_.lr_m * next.yaw_rate : 0.0;
+      }
       if (yaw_rate_filter_tau_s_ > 0.0 && yaw_rate_update_s > 0.0) {
         const double alpha = -std::expm1(-yaw_rate_update_s / yaw_rate_filter_tau_s_);
         filtered_yaw_rate_ += alpha * (next.yaw_rate - filtered_yaw_rate_);
       } else {
         filtered_yaw_rate_ = next.yaw_rate;
       }
-      vy_history_[vy_history_next_] = {message->header.stamp, next};
-      vy_history_next_ = (vy_history_next_ + 1) % kVyHistoryCapacity;
-      vy_history_size_ = std::min(vy_history_size_ + 1, kVyHistoryCapacity);
+      if (!use_cg_twist_) {
+        vy_history_[vy_history_next_] = {message->header.stamp, next};
+        vy_history_next_ = (vy_history_next_ + 1) % kVyHistoryCapacity;
+        vy_history_size_ = std::min(vy_history_size_ + 1, kVyHistoryCapacity);
+      }
+    }
+    if (settings_.pacejka_max_yaw_bias_radps2 > 0.0) {
+      associateGyro(message->header.stamp, next);
     }
     state_ = next;
     state_frame_ = frame;
@@ -489,6 +548,12 @@ private:
       deadline_miss ? 1.0 : 0.0, state_age_ms, trajectory_age_ms, result.update_ms,
       result.total_ms, static_cast<double>(result.control_variables), result.qp_step_fraction,
       static_cast<double>(result.pacejka_anchor_retry)};
+    if (settings_.pacejka_max_yaw_bias_radps2 > 0.0) {
+      timing_message_.data.push_back(result.pacejka_yaw_bias_radps2);
+      timing_message_.data.push_back(state_.motion_sample_time_s);
+      timing_message_.data.push_back(state_.motion_sample_time_s > 0.0 ?
+        kMilliseconds * (now.toSec() - state_.motion_sample_time_s) : -1.0);
+    }
     timing_pub_.publish(timing_message_);
 
     std_msgs::String text;
@@ -549,8 +614,19 @@ private:
         }
         VehicleState state = state_;
         state.vy_valid = state.vy_valid && state_age_s <= vy_max_interval_s_;
+        if (state.motion_sample_time_s > 0.0) {
+          const double observation_age = now.toSec() - state.motion_sample_time_s;
+          // rosbag's /clock can trail messages that have already arrived at this node.
+          state.motion_sample_age_s = std::max(0.0, observation_age);
+          if (observation_age < -future_stamp_tolerance_s_ || observation_age > kYawObservationMaxAgeS) {
+            state.motion_sample_time_s = 0.0;
+          }
+        }
         if (yaw_rate_filter_tau_s_ > 0.0 && state.vy_valid) {
           // The dynamic model uses this same yaw rate for the CG velocity shift and prediction.
+          if (use_cg_twist_) {
+            state.vy += settings_.lr_m * (state.yaw_rate - filtered_yaw_rate_);
+          }
           state.yaw_rate = filtered_yaw_rate_;
         }
         last_step_start_ = start;
@@ -589,6 +665,7 @@ private:
   ros::NodeHandle private_nh_;
   ros::Subscriber trajectory_sub_;
   ros::Subscriber state_sub_;
+  ros::Subscriber gyro_sub_;
   ros::Publisher steer_pub_;
   ros::Publisher valid_pub_;
   ros::Publisher failure_pub_;
@@ -614,6 +691,7 @@ private:
   std::string valid_topic_{"/control/autoware/controller_valid"};
   std::string failure_topic_{"/control/autoware/failure_reason"};
   std::string target_topic_{"/control/autoware/target_point"};
+  std::string morai_gyro_topic_{"/competition/raw_twist"};
 
   double rate_hz_{50.0};
   double solver_budget_ms_{8.0};
@@ -629,6 +707,7 @@ private:
   double pose_jump_motion_tolerance_m_{1.0};
   double pose_jump_max_acceleration_mps2_{10.0};
   double pose_jump_hold_s_{1.0};
+  bool use_cg_twist_{false};
   double vy_filter_tau_s_{0.1};
   double yaw_rate_filter_tau_s_{0.0};
   double vy_max_interval_s_{0.12};
@@ -645,6 +724,14 @@ private:
   std::array<StampedState, kVyHistoryCapacity> vy_history_{};
   std::size_t vy_history_size_{0};
   std::size_t vy_history_next_{0};
+  struct GyroSample
+  {
+    ros::Time stamp;
+    double yaw_rate{0.0};
+  };
+  std::array<GyroSample, 16> gyro_history_{};
+  std::size_t gyro_history_size_{0};
+  std::size_t gyro_history_next_{0};
 
   std::vector<ReferencePoint> trajectory_;
   VehicleState state_;

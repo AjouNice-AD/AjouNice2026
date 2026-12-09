@@ -126,6 +126,9 @@ void validateSettings(const Settings & s)
     throw std::invalid_argument(
             "Pacejka MPC requires a calibrated speed interval covering its entry hysteresis");
   }
+  if (!std::isfinite(s.pacejka_max_yaw_bias_radps2) || s.pacejka_max_yaw_bias_radps2 < 0.0) {
+    throw std::invalid_argument("Pacejka yaw correction limit must be finite and nonnegative");
+  }
 }
 
 double steerRateWeight(const Settings & settings, double vx)
@@ -465,13 +468,13 @@ public:
   // The control passed in is the same delay-weighted held command used by the linear models.
   bool step(
     const Preview & preview, const ModelVector & initial, const double control,
-    RolloutStep & result) const
+    RolloutStep & result, const double yaw_bias) const
   {
     const double dt = substep_s_;
     const auto sample = [&](const RolloutStep & at, const int index, RolloutStep & rate) {
       const double carry = actuator_carry_[index];
       const double steering = carry * initial(kAppliedSteering) + (1.0 - carry) * control;
-      return derivative(preview, at, steering, carry, rate);
+      return derivative(preview, at, steering, carry, rate, yaw_bias);
     };
     result = {initial, ModelMatrix::Identity(), ModelVector::Zero()};
     for (int i = 0; i < substeps_; ++i) {
@@ -506,6 +509,21 @@ public:
       state(kAppliedSteering), 1.0, rate);
   }
 
+  std::optional<double> nominalYawAcceleration(
+    double vx, double cg_vy, double yaw_rate, double steering) const
+  {
+    ModelVector state = ModelVector::Zero();
+    state(kCgLateralVelocity) = cg_vy;
+    state(kYawRate) = yaw_rate;
+    RolloutStep rate;
+    if (!derivative({vx, 0.0}, {state, ModelMatrix::Zero(), ModelVector::Zero()},
+        steering, 1.0, rate))
+    {
+      return std::nullopt;
+    }
+    return rate.state(kYawRate);
+  }
+
 private:
   using TireForce = std::variant<InterpolatedTireForce, PacejkaTireForce>;
 
@@ -524,7 +542,7 @@ private:
 
   bool derivative(
     const Preview & preview, const RolloutStep & at, const double steering, const double carry,
-    RolloutStep & rate) const
+    RolloutStep & rate, const double yaw_bias = 0.0) const
   {
     const double vx = preview.speed;
     const double vy = at.state(kCgLateralVelocity);
@@ -550,7 +568,7 @@ private:
     rate.state(kLateralError) = vx * at.state(kHeadingError) + vy - s_.lr_m * r;
     rate.state(kHeadingError) = r - vx * preview.curvature + path_rotation * at.state(kLateralError);
     rate.state(kCgLateralVelocity) = (front_force + rear->force) / s_.mass_kg - vx * r;
-    rate.state(kYawRate) = (s_.lf_m * front_force - s_.lr_m * rear->force) / s_.iz_kgm2;
+    rate.state(kYawRate) = (s_.lf_m * front_force - s_.lr_m * rear->force) / s_.iz_kgm2 + yaw_bias;
 
     ModelMatrix df = ModelMatrix::Zero();
     df(kLateralError, kHeadingError) = vx;
@@ -833,12 +851,16 @@ public:
   void reset()
   {
     commands_.clear();
+    applied_steering_history_.clear();
     time_ = 0.0;
     applied_ = 0.0;
     previous_command_ = 0.0;
     prior_.setZero();
     has_projection_ = false;
     dynamic_active_ = false;
+    yaw_observations_.clear();
+    yaw_bias_ = 0.0;
+    filtered_yaw_bias_ = 0.0;
   }
 
   Result step(
@@ -922,6 +944,10 @@ public:
         [&](const Preview & value) {return value.speed >= dynamic_min;});
     const bool use_nonlinear = dynamic && nonlinear_.has_value();
     result.active_model = dynamic ? s_.model : "kinematic";
+    if (pacejka && s_.pacejka_max_yaw_bias_radps2 > 0.0) {
+      updateYawBias(state, use_nonlinear);
+      result.pacejka_yaw_bias_radps2 = yaw_bias_;
+    }
     const double target_station = projection.station + std::max(1.0, 0.5 * std::abs(state.vx));
     const Position target = path_.position(target_station);
     result.target_x = target.x();
@@ -1004,6 +1030,77 @@ public:
   }
 
 private:
+  struct YawObservation
+  {
+    double time_s;
+    double measured_rate;
+    double nominal_acceleration;
+    double integrated_nominal_rate;
+  };
+
+  void updateYawBias(const VehicleState & state, const bool use_nonlinear)
+  {
+    constexpr double window_s = 0.20;
+    constexpr double smoothing_s = 0.20;
+    constexpr double max_gap_s = 0.075;
+    const double stamp = state.motion_sample_time_s;
+    const double yaw_rate = state.motion_sample_yaw_rate;
+    const auto clear = [&]() {
+      yaw_observations_.clear();
+      filtered_yaw_bias_ = 0.0;
+      yaw_bias_ = 0.0;
+    };
+    if (!use_nonlinear || !positive(stamp) || !std::isfinite(yaw_rate)) {
+      clear();
+      return;
+    }
+    if (!yaw_observations_.empty() && stamp == yaw_observations_.back().time_s) {
+      return;
+    }
+    const double cg_vy = state.vy + s_.lr_m * state.yaw_rate;
+    const auto steering = appliedAtAge(state.motion_sample_age_s);
+    const auto nominal = steering ?
+      nonlinear_->nominalYawAcceleration(state.vx, cg_vy, yaw_rate, *steering) : std::nullopt;
+    if (!nominal) {
+      clear();
+      return;
+    }
+    double dt = 0.0;
+    double integrated = 0.0;
+    if (!yaw_observations_.empty()) {
+      const auto & previous = yaw_observations_.back();
+      dt = stamp - previous.time_s;
+      if (!positive(dt) || dt > max_gap_s) {
+        clear();
+      } else {
+        integrated = previous.integrated_nominal_rate +
+          0.5 * dt * (previous.nominal_acceleration + *nominal);
+      }
+    }
+    yaw_observations_.push_back({stamp, yaw_rate, *nominal, integrated});
+    const double start = stamp - window_s;
+    while (yaw_observations_.size() > 2 && yaw_observations_[1].time_s <= start) {
+      yaw_observations_.pop_front();
+    }
+    const auto & before = yaw_observations_.front();
+    if (before.time_s > start) {
+      return;
+    }
+    const auto & after = yaw_observations_[1];
+    const double elapsed = start - before.time_s;
+    const double fraction = elapsed / (after.time_s - before.time_s);
+    const double measured_at_start = before.measured_rate +
+      fraction * (after.measured_rate - before.measured_rate);
+    const double nominal_at_start = before.integrated_nominal_rate +
+      elapsed * (before.nominal_acceleration +
+      0.5 * fraction * (after.nominal_acceleration - before.nominal_acceleration));
+    const double innovation = (yaw_rate - measured_at_start - integrated + nominal_at_start) /
+      window_s;
+    filtered_yaw_bias_ += -std::expm1(-dt / smoothing_s) * (innovation - filtered_yaw_bias_);
+    yaw_bias_ = std::clamp(filtered_yaw_bias_,
+      -s_.pacejka_max_yaw_bias_radps2, s_.pacejka_max_yaw_bias_radps2);
+  }
+
   void preparePreview(const Projection & projection, const double vx)
   {
     double station = projection.station;
@@ -1029,6 +1126,29 @@ private:
       commands_.begin(), commands_.end(), time,
       [](const double query, const Command & command) {return query < command.time;});
     return found == commands_.begin() ? 0.0 : std::prev(found)->angle;
+  }
+
+  std::optional<double> appliedAtAge(const double age_s) const
+  {
+    if (!nonnegative(age_s) || applied_steering_history_.empty()) {
+      return std::nullopt;
+    }
+    const double sample_time = time_ - age_s;
+    const auto after = std::lower_bound(
+      applied_steering_history_.begin(), applied_steering_history_.end(), sample_time,
+      [](const Command & sample, const double t) {return sample.time < t;});
+    if (after == applied_steering_history_.end()) {
+      return std::nullopt;
+    }
+    if (sample_time == after->time) {
+      return after->angle;
+    }
+    if (after == applied_steering_history_.begin()) {
+      return std::nullopt;
+    }
+    const auto before = std::prev(after);
+    const double fraction = (sample_time - before->time) / (after->time - before->time);
+    return before->angle + fraction * (after->angle - before->angle);
   }
 
   void updateActuator(const double dt)
@@ -1057,6 +1177,14 @@ private:
     }
     while (commands_.size() > 1 && commands_[1].time <= end) {
       commands_.pop_front();
+    }
+    if (s_.pacejka_max_yaw_bias_radps2 > 0.0) {
+      applied_steering_history_.push_back({time_, applied_});
+      while (applied_steering_history_.size() > 2 &&
+        applied_steering_history_[1].time < time_ - 0.12)
+      {
+        applied_steering_history_.pop_front();
+      }
     }
   }
 
@@ -1116,7 +1244,7 @@ private:
         control += delayed_weights_[move] * sequence[move];
       }
       RolloutStep next;
-      if (!nonlinear_->step(preview_[k], state, control, next)) {
+      if (!nonlinear_->step(preview_[k], state, control, next, yaw_bias_)) {
         return false;
       }
       state = next.state;
@@ -1247,7 +1375,7 @@ private:
       RolloutStep discrete;
       if (use_nonlinear) {
         const double anchor_steering = known_steering + delayed_weights_.dot(warm_);
-        if (!nonlinear_->step(preview_[k], nominal, anchor_steering, discrete)) {
+        if (!nonlinear_->step(preview_[k], nominal, anchor_steering, discrete, yaw_bias_)) {
           return false;
         }
         // Center the affine model at the nonlinear state and shifted command plan.
@@ -1344,6 +1472,10 @@ private:
   Eigen::MatrixXd hessian_;
   Eigen::VectorXd linear_, delayed_weights_, warm_, command_, trial_, prior_;
   std::deque<Command> commands_;
+  std::deque<Command> applied_steering_history_;
+  std::deque<YawObservation> yaw_observations_;
+  double yaw_bias_{0.0};
+  double filtered_yaw_bias_{0.0};
   double time_{0.0};
   double applied_{0.0};
   double previous_command_{0.0};

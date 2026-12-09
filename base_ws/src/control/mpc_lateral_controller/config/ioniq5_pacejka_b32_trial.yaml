@@ -1,0 +1,81 @@
+topics:
+  trajectory: /planning/trajectory
+  kinematic_state: /localization/control_kinematic_state
+  steering_cmd: /control/command/steering
+  controller_valid: /control/autoware/controller_valid
+  failure_reason: /control/autoware/failure_reason
+  target_point: /control/autoware/target_point
+  ctrl_cmd: /ctrl_cmd
+control_rate_hz: 50.0
+logging:
+  status_period_s: 1.0
+kinematic_velocity_scale_to_mps: 1.0
+control_limits:
+  max_accel_cmd: 1.0
+  max_brake_cmd: 1.0
+safety:
+  trajectory_timeout_s: 3600.0
+  state_timeout_s: 0.5
+  trajectory_source_timeout_s: 3600.0
+  state_source_timeout_s: 0.5
+  future_stamp_tolerance_s: 0.1
+  steering_timeout_s: 0.5
+  lateral_valid_timeout_s: 0.2
+  min_points: 3
+  stop_brake_cmd: 1.0
+solver_budget_ms: 8.0
+publish_reserve_ms: 1.0
+mpc:
+  model: dynamic_pacejka
+  horizon_steps: 30
+  prediction_dt_s: 0.05
+  fine_steering_steps: 0
+  tail_block_steps: 1
+  dynamic_min_speed_mps: 6.0
+  weight_lateral: 3.0
+  weight_heading: 2
+  weight_steer: 0.1
+  weight_steer_rate: 6
+  weight_terminal: 4.0
+  solver_eps_abs: 1.0e-05
+  solver_eps_rel: 1.0e-05
+  solver_max_iter: 300
+vehicle:
+  wheelbase_m: 3.0
+  max_wheel_angle_deg: 40.0
+  max_steer_rate_radps: 3.141592653589793
+  steer_tau_s: 0.021925
+  steer_delay_s: 0.035678
+  cf_nprad: 139205.0
+  cr_nprad: 834943.0
+  iz_kgm2: 12500.0
+  lf_m: 1.698952
+  lr_m: 1.301048
+  mass_kg: 1906.665
+vy_estimator:
+  time_constant_s: 0.1
+  yaw_rate_filter_tau_s: 0.12
+  max_interval_s: 0.12
+  max_abs_mps: 4.0
+  min_consistent_samples: 3
+  use_cg_twist: true
+pacejka:
+  min_speed_mps: 6
+  max_speed_mps: 16.67
+  front:
+    b_per_rad: 22.816209559592558
+    c: 0.5
+    d_n: 11680.143618825852
+    e: -1.3051401231699096
+    min_slip_rad: -0.17016960206944712
+    max_slip_rad: 0.1832595714594046
+  rear:
+    b_per_rad: 44.828393299869965
+    c: 0.6892349703925018
+    d_n: 17999.989194945923
+    e: -1.9999999999999682
+    min_slip_rad: -0.013089969389957474
+    max_slip_rad: 0.017453292519943295
+  recover_warm_start: true
+  max_yaw_bias_radps2: 1.0
+shadow: true
