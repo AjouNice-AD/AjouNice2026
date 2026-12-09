@@ -30,6 +30,7 @@ vehicle:
 
 vy_estimator:
   time_constant_s: 0.1
+  yaw_rate_filter_tau_s: 0.0  # Zero uses the raw odometry yaw rate for dynamic prediction.
   max_interval_s: 0.12
   max_abs_mps: 4.0
   min_consistent_samples: 3

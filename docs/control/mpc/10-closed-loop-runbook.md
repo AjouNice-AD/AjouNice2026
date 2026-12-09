@@ -90,6 +90,8 @@ python3 "$AJOUNICE_ROOT/base_ws/src/control/mpc_lateral_controller/scripts/run_m
 
 두 후보의 PI는 동일한 실험용 raw 명령 토픽을 쓰고, 실행기의 게이트가 신선한 명령을 `/ctrl_cmd`에 그대로 전달한다. 횡제어기, PI, recorder가 모두 trajectory에 연결되면 첫 참조를 발행해 bag의 초기 경로를 보존한다. 종료 시 게이트가 제동을 계속 전달하는 동안 정차 피드백을 기다린다. 이후 P 송신기로 바꾸어 기어를 확인하고 bag을 닫는다. 한 trial의 `trial.json`에는 시작·도착·정차 확인, 실제 실행물 SHA, bag의 마지막 제동 기록이 남는다. 시작점이 직전 정차 위치와 겹치면 GT 스트림으로 reset을 확인할 수 있는지 점검한다. 종료가 미확인되면 후속 로드를 멈추고 운영자가 MORAI의 정차와 제어 상태를 확인한다.
 
+실제 Smooth 입력 시험은 GPS·IMU와 Competition UDP를 공급한 뒤 동일 명령에 `--smooth-launch "$MPC_SMOOTH_LAUNCH"`를 추가한다. 이 launch는 사설 TF와 `/mpc_ab/smooth_global_state`를 사용하고 `/mpc_ab/smooth/smooth_control_state_publisher`가 `/localization/control_kinematic_state`를 발행해야 한다. 실행기는 정차 시작 위치와 두 후보의 실제 구독을 검사한다. 기존 raw Ego/GT는 독립 채점에 사용한다. A30의 로컬 검증 launch와 재현 정보는 `artifacts/evaluation/mpc_smooth_validation_20261209/`에 있다. [Smooth 입력 결과](12-morai-results.md#실제-smooth-입력으로-a를-비교)
+
 개별 노드나 수동 기동을 점검할 때는 아래 순서를 사용한다. 수동 실행 중에는 자동 실행기를 추가로 기동하지 않는다.
 
 trial 디렉터리와 기록을 먼저 시작한다. `MPC_TRIAL`에는 후보·반복번호를 포함한 새 경로를 지정한다. 자세 확인을 통과한 뒤 고정 경로 publisher를 시작한다. 이 publisher는 `/planning/trajectory` body를 고정한 채 stamp를 갱신한다.

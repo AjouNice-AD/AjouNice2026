@@ -142,6 +142,7 @@ private:
     param("safety/pose_jump/brake_duration_s", pose_jump_hold_s_);
 
     param("vy_estimator/time_constant_s", vy_filter_tau_s_);
+    param("vy_estimator/yaw_rate_filter_tau_s", yaw_rate_filter_tau_s_);
     param("vy_estimator/max_interval_s", vy_max_interval_s_);
     param("vy_estimator/max_abs_mps", vy_max_abs_mps_);
     param("vy_estimator/min_consistent_samples", vy_min_consistent_samples_);
@@ -189,6 +190,7 @@ private:
       !positive(pose_jump_motion_tolerance_m_) || !positive(pose_jump_max_acceleration_mps2_) ||
       !positive(vy_filter_tau_s_) || !positive(vy_max_interval_s_) ||
       vy_max_interval_s_ < kVyMinBaselineS ||
+      !std::isfinite(yaw_rate_filter_tau_s_) || yaw_rate_filter_tau_s_ < 0.0 ||
       !positive(vy_max_abs_mps_) || vy_min_consistent_samples_ < 2)
     {
       throw std::invalid_argument("invalid MPC ROS timing, freshness, or state-estimation parameters");
@@ -349,6 +351,7 @@ private:
       return;
     }
 
+    double yaw_rate_update_s = 0.0;
     if (!state_received_.isZero() && frame == state_frame_) {
       const double dt = (message->header.stamp - state_stamp_).toSec();
       if (isPoseJump(next, dt)) {
@@ -363,6 +366,9 @@ private:
         settings_.model == "dynamic" && dt >= kVyMinUpdateIntervalS && dt <= vy_max_interval_s_)
       {
         updateVy(next, message->header.stamp, dt);
+        if ((received - state_received_).toSec() <= vy_max_interval_s_) {
+          yaw_rate_update_s = dt;
+        }
       } else {
         resetVy();
       }
@@ -374,6 +380,12 @@ private:
     next.vy = filtered_vy_;
     next.vy_valid = vy_consistent_samples_ >= vy_min_consistent_samples_;
     if (settings_.model == "dynamic") {
+      if (yaw_rate_filter_tau_s_ > 0.0 && yaw_rate_update_s > 0.0) {
+        const double alpha = -std::expm1(-yaw_rate_update_s / yaw_rate_filter_tau_s_);
+        filtered_yaw_rate_ += alpha * (next.yaw_rate - filtered_yaw_rate_);
+      } else {
+        filtered_yaw_rate_ = next.yaw_rate;
+      }
       vy_history_[vy_history_next_] = {message->header.stamp, next};
       vy_history_next_ = (vy_history_next_ + 1) % kVyHistoryCapacity;
       vy_history_size_ = std::min(vy_history_size_ + 1, kVyHistoryCapacity);
@@ -495,6 +507,10 @@ private:
         }
         VehicleState state = state_;
         state.vy_valid = state.vy_valid && state_age_s <= vy_max_interval_s_;
+        if (yaw_rate_filter_tau_s_ > 0.0 && state.vy_valid) {
+          // The dynamic model uses this same yaw rate for the CG velocity shift and prediction.
+          state.yaw_rate = filtered_yaw_rate_;
+        }
         last_step_start_ = start;
         controller_has_history_ = true;
         result = controller_->step(trajectory_, state, tick_dt_s, budget_s);
@@ -572,11 +588,13 @@ private:
   double pose_jump_max_acceleration_mps2_{10.0};
   double pose_jump_hold_s_{1.0};
   double vy_filter_tau_s_{0.1};
+  double yaw_rate_filter_tau_s_{0.0};
   double vy_max_interval_s_{0.12};
   double vy_max_abs_mps_{4.0};
   int vy_min_consistent_samples_{3};
   int vy_consistent_samples_{0};
   double filtered_vy_{0.0};
+  double filtered_yaw_rate_{0.0};
   struct StampedState
   {
     ros::Time stamp;

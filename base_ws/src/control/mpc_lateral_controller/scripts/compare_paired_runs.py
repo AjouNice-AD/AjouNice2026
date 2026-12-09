@@ -117,7 +117,7 @@ def timing_report(trial, topic):
     final_elapsed_s = trial["data"][-1, 0]
     ego_time = trial["data"][:, 0]
     models, corner_models = Counter(), Counter()
-    ticks, malformed = [], 0
+    ticks, received_times, malformed = [], [], 0
     with rosbag.Bag(str(trial["bag"]), "r") as bag:
         for name, msg, stamp in bag.read_messages(topics=[valid_topic, topic, model_topic]):
             elapsed = stamp.to_sec()
@@ -133,6 +133,7 @@ def timing_report(trial, topic):
                     malformed += 1
                 else:
                     ticks.append(entry)
+                    received_times.append(elapsed)
             elif name == model_topic and msg.data:
                 models[msg.data] += 1
                 since_start = elapsed - started_s
@@ -147,6 +148,7 @@ def timing_report(trial, topic):
     if not ticks:
         return result
     rows = np.asarray(ticks)
+    intervals = np.diff(received_times)
     valid = rows[rows[:, 5] == 1]
     misses = int(np.count_nonzero(rows[:, 6]))
     publish_p99 = float(np.quantile(valid[:, 2], 0.99)) if len(valid) else None
@@ -155,6 +157,8 @@ def timing_report(trial, topic):
         "release_to_publish_p99_ms": publish_p99,
         "release_to_publish_max_ms": float(np.max(valid[:, 2])) if len(valid) else None,
         "solver_p99_ms": float(np.quantile(valid[:, 3], 0.99)) if len(valid) else None,
+        "recorded_tick_rate_hz": float(1.0 / np.mean(intervals)) if len(intervals) and intervals.sum() > 0 else None,
+        "recorded_tick_interval_p95_ms": float(1000.0 * np.quantile(intervals, 0.95)) if len(intervals) else None,
         "screen_passed": bool(
             not malformed and not misses and len(valid) >= MIN_TIMING_VALID_TICKS and publish_p99 <= 15.0
         ),

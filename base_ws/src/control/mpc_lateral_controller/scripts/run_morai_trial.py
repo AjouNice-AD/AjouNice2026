@@ -28,14 +28,19 @@ REFERENCE = "/mpc_ab_reference"
 GATE = "/mpc_ab_command_gate"
 RECORDER = "/mpc_ab_recorder"
 ODOM = "/localization/kinematic_state"
+SMOOTH = "/localization/control_kinematic_state"
+SMOOTH_GLOBAL = "/mpc_ab/smooth_global_state"
+SMOOTH_NODE = "/mpc_ab/smooth/smooth_control_state_publisher"
 BAG_TOPICS = (
     "/planning/trajectory", "/Ego_topic", "/CollisionData", ODOM, CTRL, RAW_CTRL,
+    SMOOTH, SMOOTH_GLOBAL, "/sensor/gps", "/sensor/imu", "/Competition_topic",
     "/vehicle/status/gear", "/vehicle/status/control_mode",
     "/control/command/steering", "/control/autoware/controller_valid",
     "/control/autoware/failure_reason", "/purepursuit_autoware/debug/controller_state",
     "/mpc_lateral_controller/debug/timing", "/mpc_lateral_controller/debug/solver_status",
     "/mpc_lateral_controller/debug/active_model", "/mpc_lateral_controller/debug/estimated_vy",
     "/mpc_lateral_controller/debug/estimated_vy_valid", "/competition/raw_twist", "/tf", "/tf_static",
+    "/mpc_ab/smooth/tf", "/mpc_ab/smooth/tf_static",
 )
 
 
@@ -134,13 +139,14 @@ class CommandGate:
 
 def candidate_launch(repo, args):
     follower = repo / "base_ws/src/control/trajectory_follower"
+    state_topic = SMOOTH if getattr(args, "smooth_launch", None) else ODOM
     if args.model == "pp":
         return follower / "launch/pp_pi_autoware.launch", {
-            "repo_root": repo, "kinematic_state_topic": ODOM,
+            "repo_root": repo, "kinematic_state_topic": state_topic,
         }
     mpc = follower.parent / "mpc_lateral_controller"
     return mpc / "launch/mpc_pi.launch", {
-        "shadow": "false", "kinematic_state_topic": ODOM, "model": args.model,
+        "shadow": "false", "kinematic_state_topic": state_topic, "model": args.model,
         "horizon_steps": args.horizon_steps, "prediction_dt_s": args.prediction_dt_s,
         "fine_steering_steps": args.fine_steering_steps, "tail_block_steps": args.tail_block_steps,
         "mpc_config": args.mpc_config or mpc / "config/ioniq5_effective_test.yaml",
@@ -150,10 +156,12 @@ def candidate_launch(repo, args):
     }
 
 
-def controller_wrapper(path, launch, arguments):
+def controller_wrapper(path, launch, arguments, use_smooth=False):
     root = ElementTree.Element("launch")
     group = ElementTree.SubElement(root, "group")
     ElementTree.SubElement(group, "remap", {"from": CTRL, "to": RAW_CTRL})
+    if use_smooth:
+        ElementTree.SubElement(group, "remap", {"from": ODOM, "to": SMOOTH_GLOBAL})
     include = ElementTree.SubElement(group, "include", {"file": str(launch)})
     for name, value in arguments.items():
         ElementTree.SubElement(include, "arg", {"name": name, "value": str(value)})
@@ -224,6 +232,36 @@ def release_sender(process, graph):
         time.sleep(0.05)
 
 
+def start_smooth_provider(stack, output, graph, launch_path, manifest):
+    import rospy
+    from nav_msgs.msg import Odometry
+    from trajectory_validator.metrics import normalize_angle, yaw_from_quaternion
+
+    if graph.snapshot()[0].get(SMOOTH):
+        raise RuntimeError("Smooth state already has a publisher before trial startup")
+    process = start_process(stack, output, "smooth_localization", ["roslaunch", str(launch_path)])
+    wait_ready("Smooth state provider", 15, process, lambda: graph.snapshot()[0].get(SMOOTH) == [SMOOTH_NODE])
+    start = manifest["start_map"]
+    deadline = time.monotonic() + 10
+    settled = 0
+    while time.monotonic() < deadline:
+        message = rospy.wait_for_message(SMOOTH, Odometry, timeout=3)
+        pose = message.pose.pose
+        distance = math.hypot(pose.position.x - start["x"], pose.position.y - start["y"])
+        heading = abs(normalize_angle(yaw_from_quaternion(pose.orientation) - start["yaw_rad"]))
+        age = (rospy.Time.now() - message.header.stamp).to_sec()
+        valid = (
+            message.header.frame_id == "map" and message.child_frame_id == "base_link"
+            and 0 <= age <= 0.25 and distance <= 0.75 and heading <= math.radians(5)
+        )
+        settled = settled + 1 if valid else 0
+        if settled >= 3:
+            return process, {"topic": SMOOTH, "node": SMOOTH_NODE, "start_position_error_m": distance,
+                             "start_heading_error_deg": math.degrees(heading), "source_age_s": age,
+                             "launch": str(launch_path), "launch_sha256": sha256(launch_path)}
+    raise RuntimeError("Smooth pose did not settle at the verified stationary start")
+
+
 def execute(args, repo, manifest, points, launch, launch_args):
     import rospy
     from morai_trial_monitor import TrialFailure, TrialMonitor
@@ -238,7 +276,8 @@ def execute(args, repo, manifest, points, launch, launch_args):
     output = args.output
     output.mkdir(parents=True, exist_ok=False)
     wrapper = output / "controller.launch"
-    controller_wrapper(wrapper, launch, launch_args)
+    smooth_launch = getattr(args, "smooth_launch", None)
+    controller_wrapper(wrapper, launch, launch_args, use_smooth=bool(smooth_launch))
     state = {
         "status": "PREPARING", "model": args.model, "reference_sha256": manifest["reference_sha256"],
         "scenario_sha256": manifest["scenario_sha256"], "network_sha256": manifest["network_sha256"],
@@ -295,6 +334,17 @@ def execute(args, repo, manifest, points, launch, launch_args):
                 state["status"] = "STOP_UNCONFIRMED"
             write_state(output, state)
             return state
+        smooth_process = None
+        if smooth_launch:
+            try:
+                smooth_process, state["smooth_state"] = start_smooth_provider(
+                    stack, output, graph, smooth_launch, manifest,
+                )
+            except (RuntimeError, rospy.ROSException) as exc:
+                state["status"] = "SMOOTH_UNCONFIRMED"
+                state["smooth_error"] = str(exc)
+                write_state(output, state)
+                return state
         release_sender(prepare_sender, graph)
         sender = start_process(stack, output, "drive_sender", sensor_launch)
         controller = None
@@ -307,10 +357,15 @@ def execute(args, repo, manifest, points, launch, launch_args):
             subprocess.run(["rosparam", "dump", str(output / "ros_params.yaml")], check=True, timeout=8)
             lateral = "/purepursuit_autoware" if args.model == "pp" else "/mpc_lateral_controller"
             state["active_executables"] = {name: graph.executable(name) for name in (lateral, PI, SENDER)}
+            if smooth_process:
+                wait_ready("candidate and PI use Smooth", 5, controller, lambda: (
+                    {lateral, PI} <= set(graph.snapshot()[1].get(SMOOTH, []))
+                ))
+                state["smooth_state"]["controller_nodes"] = [lateral, PI]
 
             def process_check():
-                for process in (record, reference, sender, controller):
-                    if process.poll() is not None:
+                for process in (record, reference, sender, controller, smooth_process):
+                    if process is not None and process.poll() is not None:
                         raise RuntimeError(f"owned subprocess {process.pid} died with exit {process.returncode}")
                 graph.assert_owners(armed=True)
 
@@ -393,6 +448,8 @@ def main():
     parser.add_argument("--scenario-dir", type=Path, help="MORAI map folder containing the staged bundle")
     parser.add_argument("--model", required=True, choices=("pp", "kinematic", "dynamic"))
     parser.add_argument("--mpc-config", type=Path)
+    parser.add_argument("--smooth-launch", type=Path,
+                        help="isolated localization launch started after reset for the production Smooth input")
     parser.add_argument("--horizon-steps", type=int, default=30)
     parser.add_argument("--prediction-dt-s", type=float, default=0.05)
     parser.add_argument("--fine-steering-steps", type=int, default=0)
@@ -408,6 +465,10 @@ def main():
     args.bundle = args.bundle.resolve()
     args.output = args.output.resolve()
     args.mpc_config = args.mpc_config.resolve() if args.mpc_config else None
+    if args.smooth_launch:
+        args.smooth_launch = args.smooth_launch.resolve()
+        if not args.smooth_launch.is_file():
+            parser.error("--smooth-launch file does not exist")
     repo = args.repo_root.resolve()
     try:
         manifest, points = bundled_reference(args.bundle)

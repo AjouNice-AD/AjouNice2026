@@ -19,6 +19,21 @@
 
 run 단위로 map/차량·물리 설정·참조 경로 hash·초기 pose/gear/speed·목표속도·friction/weather·시드·시뮬레이터 시간 모드·CPU 부하를 고정한다. PP/MPC 실행 순서는 교차하고 warm-up 및 채점 창을 공통 적용한다. 두 run의 속도 차이는 같은 station에서 비교해 주행 구간 중앙값 차이 **2 km/h 이하**를 초기 비교 조건으로 둔다. 속도 불일치 run도 완주·정지·속도 오차 판정에는 남긴다. 매개변수 **식별**, 제어기 **튜닝**, 최종 **test**는 route/시나리오와 run 단위로 분리한다. 최종 지표에는 사용 trajectory와 채점 코드 버전을 남긴다.
 
+### 맵 전체 구간과 식별 영역
+
+v101에서 방향을 포함해 **차량 통과가 허용된 도로 1,209개**를 전수 대조했다. 35개의 연결 그룹과 그래프상 고립 구간 20개가 있으며, 여러 출발 위치와 경로가 필요하다. 현재 Mission Planner의 차단 목록 8개를 적용한 운영 기준 분모는 1,201개다. 양방향 허용 도로의 두 방향, 합류·분기·교차로 접근, 정상 차로 변경을 별도로 기록한다. [대회 경로](../../../base_ws/src/planning_addons/competition_route_requester/config/kcity_v101_competition_route.yaml) · [Mission Planner 제한](../../../base_ws/src/planning_addons/ajounice_planning_integration/config/mission_planner_kcity_v101.yaml)
+
+Autoware planning overlay를 소싱하고 워크트리 루트에서 목록을 생성한다. 이 목록은 맵·투영·정책·확장 모듈의 SHA, 진행 방향, 전이, 연결 그룹, 속도별 대상 ID를 보존한다. [목록 생성기](../../../base_ws/src/control/mpc_lateral_controller/scripts/inventory_kcity_coverage.py)
+
+```bash
+python3 base_ws/src/control/mpc_lateral_controller/scripts/inventory_kcity_coverage.py \
+  --output artifacts/evaluation/kcity_v101_coverage.json
+```
+
+맵에 적힌 속도제한만 적용한 전체 물리 도로의 20/35/55 km/h 도달 후보는 1,209/1,194/1,156개다. 고정 참조 및 실제 planner 시험에서 접근 거리·곡률·정지 거리를 반영해 각 속도에서 주행 가능한 표본 수를 다시 계산한다. PP·MPC가 실제로 통과한 같은 station에서 속도대를 충족했을 때 커버리지로 집계한다. 결과에는 방향별 구간 수와 km, 도달하지 못한 이유 및 재주행 계획을 남긴다.
+
+차량 식별에는 일반 랩과 함께 직선 페달 자극, 일정 곡률 좌·우 조향, 방향 전환, 코너 중 가속과 제동을 수집한다. 속도, 종가속·횡가속의 부호와 크기, jerk, 축별 slip을 실제 기록에서 조합해 coverage를 확인한다. 각 조합의 지원을 독립 run 수와 지속 시간으로 집계한다. 원시 bag, 물리·시나리오 설정, 가능할 때는 네 바퀴 시간계열을 함께 보관한다. [MORAI 원시·화면 계측](13-morai-telemetry-export.md)
+
 ## 채점 지표와 합격선 초안
 
 12월 9일 같은 코스의 PP 완주 3회에서 움직이는 유효 표본의 횡오차 RMS는 **0.163–0.168 m**, 절댓값 p95는 **0.380–0.404 m**, 최대치는 **0.797–0.814 m**였다. 구간별 실험 비교에서는 같은 속도와 초기조건으로 PP를 기록한다. 아래 수치는 시작 목표다. baseline 반복 편차, 차로 너비와 차량 외곽 여유를 확인한 뒤 **탐색 시작 전에** 시나리오별 적용 범위와 함께 고정한다. [현재·과거 기준 기록의 적용 범위](07-pp-baseline-corners.md)
