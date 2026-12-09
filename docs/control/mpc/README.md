@@ -1,6 +1,6 @@
 # MORAI 50 Hz 횡방향 MPC
 
-대상 차량은 **`2023_Hyundai_Ioniq5`**다. K-City 2025와 KIAPI를 주행했고, 관측한 MORAI는 Linux **`v.S4.251001.MolitComp03_Linux`** 빌드다. PP 입출력과 종방향 PI를 공유하는 50 Hz 횡 MPC를 `control/mpc`에 구현했다. 선형 다이나믹 바이시클은 `dynamic`, Pacejka 비선형 다이나믹 바이시클은 `dynamic_pacejka`로 선택한다. 후륜 슬립 계측 범위가 좁아 Pacejka의 현재 계수는 오프라인 검증용이다. [Pacejka 구현과 검증 상태](19-pacejka-identification.md)
+대상 차량은 **`2023_Hyundai_Ioniq5`**다. K-City 2025와 KIAPI를 주행했고, 관측한 MORAI는 Linux **`v.S4.251001.MolitComp03_Linux`** 빌드다. PP 입출력과 종방향 PI를 공유하는 50 Hz 횡 MPC를 `control/mpc`에 구현했다. 선형 다이나믹 바이시클은 `dynamic`, Pacejka 비선형 다이나믹 바이시클은 `dynamic_pacejka`로 선택한다. 선형은 개별 B32·D58 파일럿에서 통과 설정을 찾았고, Pacejka는 41 km/h 차로 변경을 완주해 PP 추종 오차를 기준으로 튜닝 중이다. [실차 시뮬레이션 평가](20-dynamic-pilots.md)
 
 ## 제안하는 진행 순서
 
@@ -33,6 +33,7 @@
 | [대회 주행 조향 진동 분석](17-competition-steering-oscillation.md) | 40 km/h 이상 실측 조향, 적용 설정, 같은 입력으로 한 오프라인 비교 |
 | [PP 기준 차량 식별과 반복 계측](18-pp-identification-results.md) | 새 대회 PP 기록, 독립 PP 주행의 모델 검증, 포장면 기동 반복 |
 | [Pacejka 식별과 검증](19-pacejka-identification.md) | MATLAB, 앞뒤 축별 Magic Formula, 보류 주행 비교, ROS 실행 조건 |
+| [다이나믹 MPC 폐루프 파일럿](20-dynamic-pilots.md) | 선형 B32·D58 튜닝, Pacejka 41 km/h 폐루프, 반복 평가 항목 |
 
 ## 첫 평가에 사용할 구간과 데이터
 
