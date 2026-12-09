@@ -68,6 +68,7 @@ struct Settings
   PacejkaParameters rear_pacejka;
   double pacejka_min_speed_mps{0.0};
   double pacejka_max_speed_mps{0.0};
+  bool pacejka_recover_warm_start{false};
 
   double weight_lateral{3.0};
   double weight_heading{2.0};
@@ -97,6 +98,7 @@ struct Result
   double qp_step_fraction{0.0};  // Fraction of the QP update applied on a valid tick.
   int iterations{0};
   int control_variables{0};
+  int pacejka_anchor_retry{0};  // One-based index of the alternate anchor used for the QP.
   std::string failure_reason;
   std::string solver_status;
   std::string active_model;

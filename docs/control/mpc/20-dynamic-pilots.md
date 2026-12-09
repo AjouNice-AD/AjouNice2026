@@ -20,6 +20,8 @@ KIAPI에서 확인한 앞축 −9°~+9°, 뒤축 −0.75°~+1.0°를 쓴 설정 
 
 가중치 2.5도 예측 범위 무효를 냈다. 목표에서 정차·Park했고 충돌은 없었으나 차체 외곽 초과 표본 179개, 활성 무효 14/779틱으로 탈락했다. 공통 구간의 중앙 절대 속도 차는 7.06 km/h였으며, 해당 비교의 PP·Pacejka 횡오차 RMS는 28.40·96.54 cm였다. 두 후보의 제어 타이밍과 종단 상태는 `artifacts/evaluation/mpc_pacejka_native_replay_20261210/live_resolution/B32_measured_r{6_0sw6eseo,2.5_yq2tqb4j}/`에 있다. 진입 명령·차체·보호 동작의 비교 그래프는 `artifacts/evaluation/mpc_pacejka_native_replay_20261210/live_resolution/B32_r6_native_response_audit/`에 있다.
 
+기록된 ROS 틱과 odometry를 재구성했을 때 첫 가중치 6 실패에서 실제 앞축 슬립은 +2.63°였고, 이전 조향 시퀀스를 옮긴 예측은 약 0.85초 후 +9.03°였다. 초기 시퀀스 복구는 이 틱을 +11.78°의 유효 명령으로, 가중치 2.5의 첫 실패도 +10.92°의 유효 명령으로 복구했다. 격리 빌드에서 코어 테스트 17개를 30회 반복했다. 복구를 켠 가중치 6의 추가 실제 주행에서는 직전 각 유지로 5틱을 복구했다. 첫 복구 0.10초 뒤 OSQP가 300회 반복 한도에서 무효화됐다. 추가 무효와 추종 악화로 33.24 m에서 횡오차 보호 조건이 작동했고, 충돌 없이 정차·Park했다. 재구성과 실제 기록은 각각 `artifacts/mpc_build/pacejka_warm_start_recovery_20261210/recorded/`와 `artifacts/evaluation/mpc_pacejka_native_replay_20261210/live_resolution/B32_recovery_r6_u06l72vl/`에 있다.
+
 D58 조향 변화율이 커진 순간에는 동역학 모델에 필요한 횡속도 추정이 약 0.08–0.12초 끊겨 키네마틱으로 전환됐다. ROS odometry의 가까운 두 시각 또는 가장 짧게 선택한 위치 차분이 물리 일관성 검사를 통과하지 못하면서 발생했다. 유효했던 더 앞의 표본으로 차분을 재검사하고, 이동·좌표·시각에 이상이 없는 3 ms 미만의 수신 묶음은 마지막 정상 표본의 시각을 유지하도록 수정했다. 같은 세 기록에서 의도치 않은 키네마틱 틱은 각각 6·4·4→0이었다. 실제 제어기는 이후 새 빌드로 반복 확인한다. 재생과 비정상 입력 시험 증거는 `artifacts/evaluation/mpc_d58_steering_diagnosis_20261210/`에 있다.
 
 ### Pacejka 첫 주행

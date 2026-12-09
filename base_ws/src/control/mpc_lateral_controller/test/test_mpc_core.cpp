@@ -342,6 +342,53 @@ TEST(MpcCore, PacejkaRejectsUnsupportedSpeedStateAndInitialSlip)
   EXPECT_FALSE(output.valid);
   EXPECT_EQ(output.failure_reason, "pacejka_nominal_outside_support");
   EXPECT_TRUE(output.solver_status.empty());
+
+  settings.pacejka_recover_warm_start = true;
+  output = Controller(settings).step(path, state, 0.02, 0.06);
+  EXPECT_FALSE(output.valid);
+  EXPECT_EQ(output.failure_reason, "pacejka_nominal_outside_support");
+  EXPECT_TRUE(output.solver_status.empty());
+  EXPECT_EQ(output.pacejka_anchor_retry, 0);
+}
+
+TEST(MpcCore, PacejkaCanRecoverAnUnsupportedFutureWarmStartWithoutRelaxingLimits)
+{
+  auto settings = synthetic_pacejka_settings();
+  settings.front_pacejka.min_slip_rad = -0.03;
+  settings.front_pacejka.max_slip_rad = 0.03;
+  Controller original(settings);
+  settings.pacejka_recover_warm_start = true;
+  Controller candidate(settings);
+  const auto path = straight_reference();
+  const VehicleState first_state{5.0, 0.4, 0.0, 8.0, 0.0, 0.0};
+  const auto original_first = original.step(path, first_state, 0.02, 0.06);
+  const auto candidate_first = candidate.step(path, first_state, 0.02, 0.06);
+  ASSERT_TRUE(original_first.valid) << original_first.failure_reason;
+  ASSERT_TRUE(candidate_first.valid) << candidate_first.failure_reason;
+  EXPECT_DOUBLE_EQ(candidate_first.steering_rad, original_first.steering_rad);
+  EXPECT_EQ(candidate_first.pacejka_anchor_retry, 0);
+
+  // The first command has not passed the 30 ms actuator delay at the second tick.
+  const VehicleState second_state{5.16, 0.4, 0.0, 8.0, 0.16, 0.01};
+  const double front_slip = -std::atan2(
+    second_state.vy + settings.wheelbase_m * second_state.yaw_rate, second_state.vx);
+  ASSERT_GT(front_slip, settings.front_pacejka.min_slip_rad);
+  ASSERT_LT(front_slip, settings.front_pacejka.max_slip_rad);
+
+  const auto rejected = original.step(path, second_state, 0.02, 0.06);
+  EXPECT_FALSE(rejected.valid);
+  EXPECT_EQ(rejected.failure_reason, "pacejka_nominal_outside_support");
+  EXPECT_TRUE(rejected.solver_status.empty());
+
+  const auto recovered = candidate.step(path, second_state, 0.02, 0.06);
+  ASSERT_TRUE(recovered.valid) << recovered.failure_reason;
+  EXPECT_EQ(recovered.active_model, "dynamic_pacejka");
+  EXPECT_EQ(recovered.solver_status, "solved");
+  EXPECT_EQ(recovered.pacejka_anchor_retry, 1);
+  EXPECT_GT(recovered.qp_step_fraction, 0.0);
+  EXPECT_LE(std::abs(recovered.steering_rad), settings.max_steer_rad);
+  EXPECT_LE(std::abs(recovered.steering_rad - candidate_first.steering_rad),
+    0.02 * settings.max_steer_rate_radps);
 }
 
 TEST(MpcCore, PacejkaBacktracksToASupportedSteeringSequence)

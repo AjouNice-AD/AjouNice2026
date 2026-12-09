@@ -499,6 +499,13 @@ public:
     return result.state.allFinite() && result.a.allFinite() && result.b.allFinite();
   }
 
+  bool supportsInitialSlip(const Preview & preview, const ModelVector & state) const
+  {
+    RolloutStep rate;
+    return derivative(preview, {state, ModelMatrix::Zero(), ModelVector::Zero()},
+      state(kAppliedSteering), 1.0, rate);
+  }
+
 private:
   using TireForce = std::variant<InterpolatedTireForce, PacejkaTireForce>;
 
@@ -933,8 +940,16 @@ public:
     initial(kAppliedSteering) = applied_;
 
     prepareWarmStart(tick_dt, first_change, next_change, dynamic == dynamic_active_);
-    if (!buildCost(initial, projection.direction, dynamic, use_nonlinear, steerRateWeight(s_, state.vx))) {
+    const double rate_weight = steerRateWeight(s_, state.vx);
+    const bool recover_anchor = use_nonlinear && pacejka && s_.pacejka_recover_warm_start;
+    if (!buildCost(initial, projection.direction, dynamic, use_nonlinear, rate_weight) &&
+      !(recover_anchor && recoverPacejkaAnchor(
+          initial, projection.direction, rate_weight, first_change, next_change, start, budget, result)))
+    {
       result.failure_reason = use_nonlinear ? failures.nominal : "nonfinite_mpc_matrices";
+      if (recover_anchor && elapsedSeconds(start) >= budget) {
+        result.failure_reason = "assembly_deadline";
+      }
       return end();
     }
     const double remaining_budget = budget - elapsedSeconds(start);
@@ -1125,6 +1140,36 @@ private:
     }
   }
 
+  bool recoverPacejkaAnchor(
+    const ModelVector & initial, const int direction, const double rate_weight,
+    const double first_change, const double next_change, const Clock::time_point start,
+    const double budget, Result & result)
+  {
+    const auto deadline = start +
+      std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(budget));
+    if (Clock::now() >= deadline || !nonlinear_->supportsInitialSlip(preview_.front(), initial)) {
+      return false;
+    }
+
+    // Changing future commands cannot fix unsupported slip at the current applied angle.
+    // Reuse the full nonlinear rollout to test each alternate within the same signed bounds.
+    warm_.setConstant(previous_command_);
+    if (buildCost(initial, direction, true, true, rate_weight, &deadline)) {
+      result.pacejka_anchor_retry = 1;
+      return true;
+    }
+    if (Clock::now() >= deadline) {
+      return false;
+    }
+    warm_.setZero();
+    boundSequence(warm_, 0.5 * first_change, 0.5 * next_change);
+    if (!buildCost(initial, direction, true, true, rate_weight, &deadline)) {
+      return false;
+    }
+    result.pacejka_anchor_retry = 2;
+    return true;
+  }
+
   bool backtrackPacejka(
     const ModelVector & initial, const double first_change, const double next_change,
     const Clock::time_point start, const double budget, double & qp_step_fraction)
@@ -1185,7 +1230,7 @@ private:
   }
 
   bool buildCost(ModelVector base, const int direction, const bool dynamic, const bool use_nonlinear,
-    const double steer_rate_weight)
+    const double steer_rate_weight, const Clock::time_point * deadline = nullptr)
   {
     const double dt = s_.prediction_dt_s;
     const double front_arm = direction * (s_.wheelbase_m + s_.front_overhang_m);
@@ -1194,6 +1239,9 @@ private:
     hessian_.setZero();
     linear_.setZero();
     for (int k = 0; k < s_.horizon_steps; ++k) {
+      if (deadline && Clock::now() >= *deadline) {
+        return false;
+      }
       const Model model = makeModel(s_, preview_[k], direction, dynamic);
       const double known_steering = delayedCommand(k);
       RolloutStep discrete;

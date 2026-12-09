@@ -25,7 +25,9 @@
 
 **시간과 해의 검증**은 OSQP 갱신·계산 합계에 **8 ms 예산**을 두고, `time_limit`과 반복수 제한을 설정해 시작한다. 표준 해 `OSQP_SOLVED`와 정상 API 반환, 유한한 명령, 조향각·변화율 제약 만족, 현재 tick의 발행 기한을 함께 확인하고 나서 첫 명령을 사용한다. `solved inaccurate`, 시간 초과, infeasible 등은 개별 사유로 기록하며 초기 구현에서는 validity=false로 기존 PI의 정지 경로에 전달한다. OSQP 시간 제한 외에 monotonic wall clock으로 조립·갱신·solve·발행을 분리 계측한다. [OSQP 0.6.3 설정](https://osqp.org/docs/release-0.6.3/interfaces/solver_settings.html) · [OSQP 0.6.3 상태 코드](https://osqp.org/docs/release-0.6.3/interfaces/status_values.html)
 
-큰 타이어 슬립 등으로 **비선형 예측을 최적화 안에 직접 넣어야 할 근거**가 생기면 그때 NMPC를 비교한다. 이 저장소의 planning path optimizer에는 **acados SQP + HPIPM** 연결 예가 있다. 현재 키네마틱·다이나믹 선형화 MPC의 솔버는 공통 OSQP다. [저장소의 acados 연결 예](../../../planning_ws/src/autoware_path_optimizer/src/acados_mpc/generators/path_tracking_mpc_spatial_with_body_points.py#L132-L139)
+**Pacejka의 초기 시퀀스 복구**는 `pacejka/recover_warm_start`로 켠다. 이동시킨 이전 해의 예측이 앞뒤 슬립 제한을 넘었고 현재 상태의 슬립은 유효할 때, 직전 조향을 유지한 시퀀스와 제한된 변화율로 중립에 돌아가는 시퀀스를 순서대로 평가한다. 전체 예측에서 실측 슬립 범위를 지킨 후보를 기준으로 QP를 조립한 뒤, 최종 조향 시퀀스를 같은 비선형 모델로 다시 검증한다. 같은 틱의 시간 예산을 사용하며, `/mpc_lateral_controller/debug/timing`의 끝에 붙인 인덱스 13이 일반 `0`, 직전 각 유지 `1`, 중립 복귀 `2`를 기록한다. [B32 실제 주행](20-dynamic-pilots.md)
+
+현재 비선형 Pacejka 예측은 RK4로 전개하고 매 틱 지역 선형화를 통해 OSQP로 푼다. 전체 비선형 최적화로 확장할 때 비교할 구조로 기존 planning path optimizer의 **acados SQP + HPIPM** 연결 예가 있다. [저장소의 acados 연결 예](../../../planning_ws/src/autoware_path_optimizer/src/acados_mpc/generators/path_tracking_mpc_spatial_with_body_points.py#L132-L139)
 
 첫 설정의 실행시간이 예산을 넘을 경우 [50 Hz 병목 분석과 솔버 전환 기준](08-solver-benchmark-and-licenses.md#20-ms를-맞추기-위한-순서)을 따른다.
 

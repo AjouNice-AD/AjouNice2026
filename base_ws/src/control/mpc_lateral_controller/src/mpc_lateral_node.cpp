@@ -173,6 +173,7 @@ private:
     } else if (settings_.model == "dynamic_pacejka") {
       param("pacejka/min_speed_mps", settings_.pacejka_min_speed_mps);
       param("pacejka/max_speed_mps", settings_.pacejka_max_speed_mps);
+      param("pacejka/recover_warm_start", settings_.pacejka_recover_warm_start);
       readPacejkaAxle("pacejka/front", settings_.front_pacejka);
       readPacejkaAxle("pacejka/rear", settings_.rear_pacejka);
     }
@@ -486,7 +487,8 @@ private:
       release_lateness_ms, compute_ms, release_to_command_ms, result.solver_ms,
       static_cast<double>(result.iterations), result.valid ? 1.0 : 0.0,
       deadline_miss ? 1.0 : 0.0, state_age_ms, trajectory_age_ms, result.update_ms,
-      result.total_ms, static_cast<double>(result.control_variables), result.qp_step_fraction};
+      result.total_ms, static_cast<double>(result.control_variables), result.qp_step_fraction,
+      static_cast<double>(result.pacejka_anchor_retry)};
     timing_pub_.publish(timing_message_);
 
     std_msgs::String text;
