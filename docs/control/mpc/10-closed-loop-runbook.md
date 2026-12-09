@@ -75,6 +75,15 @@ roslaunch bringup maptf_morai_deg_correction.launch repo_root:="$AJOUNICE_ROOT" 
   projector_file:="$AJOUNICE_ROOT/kcity_map/lanelet_map/map_projector_info_v1.yaml"
 ```
 
+같은 정차·고정 참조 시험에서 native 각속도를 사용하는 경우 위 GT launch 대신 아래 검증 launch 하나를 실행한다. 기존 GT의 자세·속도·stamp를 보존하고, 50 ms 이내에 이미 수신한 `/competition/raw_twist`의 요율을 시계방향 deg/s에서 ROS rad/s로 변환한다. 이 조건을 벗어난 표본은 기존 GT 요율로 발행한다. 두 MPC와 PP는 동일한 `/localization/kinematic_state`를 사용한다. `MPC_GYRO_PROOF`는 해당 실행의 각속도 채택 상태를 기록할 새 경로다.
+
+```bash
+roslaunch mpc_lateral_controller morai_validation_odometry.launch repo_root:="$AJOUNICE_ROOT" \
+  map_file:="$AJOUNICE_ROOT/kcity_map/lanelet_map/lanelet2_map_v101.osm" \
+  projector_file:="$AJOUNICE_ROOT/kcity_map/lanelet_map/map_projector_info_v1.yaml" \
+  gyro_proof:="$MPC_GYRO_PROOF"
+```
+
 실행기는 로드 전부터 Park와 제동을 유지한다. 로드 패킷은 `127.0.0.1:9095`로 보내고 검증기용 sidecar를 다시 연결한다. 새 GT가 0.5 m·5° 이내이고 속도 ≤0.15 m/s인지 확인한다. Park와 External Control, CollisionData의 새 표본도 필요하다. 복구가 필요하면 F4의 상태와 Ego 수신을 확인한다. 로드 중 제어권과 UDP가 끊긴 경과는 [실제 MORAI 검증](12-morai-results.md)에 기록했다.
 
 ## 3. 기록 후 후보 하나만 실행

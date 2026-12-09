@@ -1,0 +1,19 @@
+<launch>
+  <arg name="repo_root"/>
+  <arg name="map_file"/>
+  <arg name="projector_file"/>
+  <arg name="gyro_proof"/>
+  <arg name="heading_yaw_offset_deg" default="-1.347"/>
+
+  <group>
+    <remap from="/localization/kinematic_state" to="/mpc_native_validation/raw_odometry"/>
+    <include file="$(find bringup)/launch/maptf_morai_deg_correction.launch">
+      <arg name="repo_root" value="$(arg repo_root)"/>
+      <arg name="map_file" value="$(arg map_file)"/>
+      <arg name="projector_file" value="$(arg projector_file)"/>
+      <arg name="heading_yaw_offset_deg" value="$(arg heading_yaw_offset_deg)"/>
+    </include>
+  </group>
+  <node pkg="mpc_lateral_controller" type="morai_validation_odometry.py"
+        name="native_validation_causal_gyro_adapter" args="--proof &quot;$(arg gyro_proof)&quot;" output="screen"/>
+</launch>

@@ -33,5 +33,5 @@ endif()
 
 install(TARGETS mpc_lateral_node RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
 install(DIRECTORY config launch DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION})
-catkin_install_python(PROGRAMS scripts/replay_benchmark.py
+catkin_install_python(PROGRAMS scripts/replay_benchmark.py scripts/morai_validation_odometry.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
