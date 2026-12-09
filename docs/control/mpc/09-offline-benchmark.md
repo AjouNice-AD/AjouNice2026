@@ -84,6 +84,8 @@ rosrun mpc_lateral_controller replay_benchmark.py \
 
 `control/mpc`의 OSQP 제어기를 독립 workspace에 빌드·설치했다. 코어 gtest 5개가 통과했다. 별도 ROS master의 active 모드에서는 새 횡제어기와 기존 PI가 연결됐고, PI 한 개만 `/ctrl_cmd`를 발행했다. stale odometry를 주입했을 때 `controller_valid=false`와 기존 PI 제동을 확인했다.
 
+임시 UDP 포트에서 두 후보의 전체 신호 경로를 합성 패킷으로 확인했다. Ego 18 km/h는 GT odometry 5.0 m/s가 됐고, 조향 명령이 기존 PI를 거쳐 40° 기준의 정규화 송신값으로 변환됐다. Ego 패킷을 중단하면 PP와 MPC 모두 UDP 가속·제동·조향 `[0, 1, 0]`을 보냈다. 합성 heading 변화율 0.120 rad/s에서 GT `angular.z` 중앙값은 0.120003 rad/s였고, 다이나믹 모델 활성 진단은 73개였다. 실제 실행 경로와 바이너리 SHA를 `/proc`에서 확인했다. 로그와 증거는 `artifacts/evaluation/mpc_udp_integration_20261209/`에 있다.
+
 완주한 `wave_clean_01/03/05`의 A–E에서 초기 1초를 제외하고 horizon별로 채점했다. p99는 각 구간의 세 run 중 큰 값이다. 아래는 ROS bag의 PP pose를 사용한 계산시간이며 실제 추종 채점은 [폐루프 절차](10-closed-loop-runbook.md)에서 다룬다.
 
 | 구간 | N=30 유효 tick / p99 ms | N=24 유효 tick / p99 ms | 20 ms 초과 |
@@ -99,6 +101,20 @@ rosrun mpc_lateral_controller replay_benchmark.py \
 동일한 조향 응답 적합을 적용한 K/D 30단계의 `wave_clean_05` A·B·D 비교에서는 2,495 tick 모두 유효했고 20 ms 초과는 0회였다. 구간별 p99 최대는 K 0.371 ms, D 0.358 ms였다. D의 모델 진단에는 상태/예측 속도 조건에 따른 키네마틱 fallback 표본이 포함된다. 동역학 계수는 [별도 식별 근거](11-calibration-evidence.md)의 잠정 유효값이다.
 
 로컬 산출물은 `artifacts/evaluation/mpc_run_20261209_164825/`, `mpc_effective_20261209_165507/`에 있다. 첫 측정은 동적 링크된 실행물이었고, 기존 worktree의 로더 경로로 잡힌 OSQP와 새 worktree에서 만든 OSQP의 SHA-256이 동일했다. 이후 OSQP를 정적으로 링크하고 설치물·코어 테스트를 다시 확인했다. B 재생에서는 후보 각각 449개 유효 tick, deadline 초과 0회, p99 K **0.326 ms**, D **0.318 ms**였다. [재생 설정](#재생-명령)에 B의 시작·길이와 식별 YAML을 넣으면 재현할 수 있다.
+
+### 조향 응답을 적용한 horizon 비교
+
+정적 링크 설치물과 식별 YAML로 B 구간의 `wave_clean_05`를 다시 재생했다. 예측 간격은 50 ms, 발행 주기는 20 ms다. blocking은 첫 12개 조향을 개별 최적화하고 뒤쪽 4단계씩을 같은 조향 변수로 묶는다. 수치는 타이머 예정 시각부터 유효 조향 발행까지의 p99다.
+
+| 예측 단계 / 시간 | 키네마틱 p99 | 다이나믹 p99 | 다이나믹 blocking p99 |
+| --- | ---: | ---: | ---: |
+| 20 / 1.0 s | 0.240 ms | 0.254 ms | — |
+| 24 / 1.2 s | 0.273 ms | 0.289 ms | — |
+| 30 / 1.5 s | 0.345 ms | 0.308 ms | — |
+| 40 / 2.0 s | 0.488 ms | 0.473 ms | 0.279 ms |
+| 60 / 3.0 s | 0.771 ms | 0.858 ms | 0.368 ms |
+
+12개 후보의 5,394개 tick이 모두 유효했다. 20 ms 초과는 0회, 전체 최대는 0.963 ms였다. 60단계까지 B의 재생에서 시간 여유를 확인했다. 첫 폐루프 기준은 30단계로 두고 24·40을 함께 평가한다. 20·60과 blocking은 실제 추종 차이 또는 최악 부하를 설명할 때 추가한다. 데이터는 `artifacts/evaluation/mpc_horizon_grid_20261209_170416/`에 있다.
 
 ## 실제 MORAI 시험 연결
 

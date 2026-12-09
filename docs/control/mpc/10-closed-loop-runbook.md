@@ -164,6 +164,15 @@ python3 "$MPC_AB" score --bundle "$MPC_BUNDLE" \
 
 `score`는 기록된 모든 Trajectory body를 고정 데이터와 비교한다. 첫 유효 제어 이후 raw `/Ego_topic`의 `morai_map` 위치·heading을 `map`으로 변환하고, 기존 `TrajectoryMatcher`로 경로 station·부호 있는 횡오차·heading 오차를 계산한다. 코너 영역은 **투영된 경로점**으로 정하므로 차량이 바깥으로 밀려나도 해당 구간 오차에 포함된다. 코너 내 1 m/s 이상 표본에서 RMS, 절댓값 p95와 최대를 산출한다. 종점 3 m, 실제 주행 거리 85% 이상, 0.25 m/s 이하가 0.25초 연속 확인되면 정차 완주로 표시한다. 충돌은 `/CollisionData` 관측 여부와 이벤트 여부를 함께 기록한다.
 
+다음 명령으로 조향과 종방향 지표를 함께 기록한다. 양 후보에 50 Hz 재표본화와 0.1초 차분 구간을 동일하게 적용해 명령·실제 조향 변화율, 횡 jerk p95, 속도 오차 RMS를 비교한다. 제한값은 적용한 제어기 설정에서 읽는다. 예시는 MPC의 제한이며 PP에도 동일한 제한이 있을 때 해당 인자를 적용한다. limit 항목의 변화율은 bag 수신 시각으로 계산한 관측값이다.
+
+```bash
+python3 "$AJOUNICE_ROOT/base_ws/src/control/mpc_lateral_controller/scripts/score_control_quality.py" \
+  --bag "$MPC_TRIAL/drive.bag" --tracking "$MPC_TRIAL/scored/gt_tracking.csv" \
+  --steering-limit-deg 40 --command-rate-limit-radps 3.141592653589793 \
+  --output "$MPC_TRIAL/scored/control_quality.json"
+```
+
 `compare_paired_runs.py`는 고정 경로의 채점 영역을 0.25 m 간격으로 정렬한다. 공통 경로 커버리지 80% 이상, 같은 위치의 속도 차이 중앙값 2 km/h 이내, 충돌 자료와 정차 완주가 확인된 pair를 비교한다. 외측 편차의 부호는 A·B에서 오른쪽, C–E에서 왼쪽이다. 같은 bundle에서 반복한 PP/MPC 쌍마다 `--pair`를 추가한다. `--require-repeats`를 적용하면 기본 3쌍 이상의 결과를 검사한다. 시간과 차로 외곽은 별도 게이트로 보고한다. [최종 지표와 합격선](04-driving-and-evaluation.md)
 
 ```bash
