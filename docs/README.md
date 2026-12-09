@@ -13,7 +13,7 @@
 7. [`competition/README.md`](competition/README.md): 대회 최종 규정 v1.2와 과거 규정 구분.
 8. [`../kcity_map/README.md`](../kcity_map/README.md): 현재 지도·자산 준비와 제작 이력.
 9. [`../configs/README.md`](../configs/README.md): 센서·네트워크와 분야별 설정 안내.
-10. [`control/mpc/README.md`](control/mpc/README.md): Pure Pursuit와 비교할 50 Hz 횡방향 MPC 설계안.
+10. [`control/mpc/README.md`](control/mpc/README.md) — 선형·Pacejka 50 Hz 횡방향 MPC와 MORAI 검증 현황.
 
 `legacy/`·과거 detector는 재현용이다. 날짜나 분량으로 CURRENT를 덮어쓰지 않는다.
 초기 토픽·LiDAR·지도 정렬 설계는 `legacy/design_2605/`에 보관했으며 실제 launch와

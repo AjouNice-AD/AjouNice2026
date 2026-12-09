@@ -1,0 +1,96 @@
+# IONIQ 5 fixed-reference sharp right curve at a target of 32 km/h.
+# Uses the MORAI validation odometry and the original longitudinal PI.
+control_limits:
+  max_accel_cmd: 1.0
+  max_brake_cmd: 1.0
+control_rate_hz: 50.0
+kinematic_velocity_scale_to_mps: 1.0
+logging:
+  status_period_s: 1.0
+mpc:
+  dynamic_min_speed_mps: 6.0
+  fine_steering_steps: 0
+  horizon_steps: 30
+  model: dynamic_pacejka
+  prediction_dt_s: 0.05
+  solver_eps_abs: 1.0e-05
+  solver_eps_rel: 1.0e-05
+  solver_max_iter: 750
+  tail_block_steps: 1
+  weight_heading: 2.0
+  weight_lateral: 3.0
+  weight_steer: 0.1
+  weight_steer_rate: 2.5
+  weight_terminal: 4.0
+  weight_front_lateral: 4.0
+publish_reserve_ms: 1.0
+safety:
+  future_stamp_tolerance_s: 0.1
+  lateral_valid_timeout_s: 0.2
+  min_points: 3
+  state_source_timeout_s: 0.5
+  state_timeout_s: 0.5
+  steering_timeout_s: 0.5
+  stop_brake_cmd: 1.0
+  trajectory_source_timeout_s: 3600.0
+  trajectory_timeout_s: 3600.0
+shadow: true
+solver_budget_ms: 8.0
+topics:
+  controller_valid: /control/autoware/controller_valid
+  ctrl_cmd: /ctrl_cmd
+  failure_reason: /control/autoware/failure_reason
+  kinematic_state: /localization/kinematic_state
+  steering_cmd: /control/command/steering
+  target_point: /control/autoware/target_point
+  trajectory: /planning/trajectory
+vehicle:
+  base_link_height_above_ground_m: 0.3705
+  cf_nprad: 139205.0
+  cr_nprad: 834943.0
+  front_overhang_m: 0.845
+  height_m: 1.6
+  iz_kgm2: 9539.0
+  length_m: 4.635
+  lf_m: 1.698952
+  lr_m: 1.301048
+  mass_kg: 1906.665
+  max_steer_rad: 0.5585053606381855
+  max_steer_rate_radps: 0.3490658503988659
+  max_wheel_angle_deg: 40.0
+  min_turning_radius_m: 5.87
+  name: 2023_Hyundai_ioniq5
+  rear_overhang_m: 0.79
+  steer_delay_s: 0.035678
+  steer_tau_s: 0.021925
+  tire_outer_diameter_m: 0.741
+  wheel_radius_m: 0.3705
+  wheelbase_m: 3.0
+  width_m: 1.892
+vy_estimator:
+  max_abs_mps: 4.0
+  max_interval_s: 0.12
+  min_consistent_samples: 3
+  time_constant_s: 0.1
+  yaw_rate_filter_tau_s: 0.04
+  use_cg_twist: true
+pacejka:
+  min_speed_mps: 6
+  max_speed_mps: 16.67
+  front:
+    b_per_rad: 15.100475863013889
+    c: 1.3761913873693323
+    d_n: 6411.980829275968
+    e: -1.9319619284506384
+    min_slip_rad: -0.17016960206944712
+    max_slip_rad: 0.1832595714594046
+  rear:
+    b_per_rad: 44.828393299869965
+    c: 0.6892349703925018
+    d_n: 17999.989194945923
+    e: -1.9999999999999682
+    min_slip_rad: -0.013089969389957472
+    max_slip_rad: 0.017453292519943295
+  recover_warm_start: true
+  max_yaw_bias_radps2: 0.3
+  use_morai_wheel_feedback: true

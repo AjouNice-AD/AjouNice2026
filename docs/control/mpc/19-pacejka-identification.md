@@ -9,7 +9,7 @@
 
 ## 실제 계측과 적합
 
-PP와 기존 PI 주행에서 받은 네 바퀴 슬립·횡력, Ego 실제 바퀴각 및 GT 운동, 독립 yaw 입력을 정렬한다. 같은 축의 두 타이어 힘을 축 단위로 합치고 조향 부호·차체 좌표를 맞춘다. 주행 단위로 학습과 보류를 나누며, 학습에서 여러 주행이 채운 연속 슬립 구간만 적합에 쓴다. 주행별로 슬립 구간에 가중치를 배분해 거의 직진인 표본이 적합을 지배하는 현상을 줄인다.
+PP와 기존 PI 주행에서 받은 네 바퀴 슬립·횡력, Ego 등가 전륜각 및 GT 운동, 독립 yaw 입력을 정렬한다. 같은 축의 두 타이어 힘을 축 단위로 합치고 조향 부호·차체 좌표를 맞춘다. 주행 단위로 학습과 보류를 나누며, 학습에서 여러 주행이 채운 연속 슬립 구간만 적합에 쓴다. 주행별로 슬립 구간에 가중치를 배분해 거의 직진인 표본이 적합을 지배하는 현상을 줄인다. [등가 전륜각과 네 바퀴 화면 대조](13-morai-telemetry-export.md)
 
 이 PC의 **MATLAB R2026a**에서 **Optimization Toolbox의 `lsqnonlin`**을 `matlab -batch`로 실행했다. Vehicle Dynamics Blockset과 Simulink는 설치돼 있다. System Identification Toolbox와 Extended Tire Features의 클래스는 현재 MATLAB 경로에서 확인되지 않았다. 학습 주행 11개에서 축별 유효 계수를 적합했고, 별도 보류 주행에서 실제 힘과 예측을 계산했다. [MathWorks `lsqnonlin`](https://www.mathworks.com/help/optim/ug/lsqnonlin.html) · [Vehicle Dynamics Blockset `tireModel.fit`](https://www.mathworks.com/help/vdynblks/ug/tiremodel.fit.html)
 
