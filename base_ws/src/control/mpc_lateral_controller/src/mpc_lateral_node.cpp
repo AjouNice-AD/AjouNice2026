@@ -10,6 +10,7 @@
 #include <std_msgs/String.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
@@ -22,6 +23,9 @@ namespace
 {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kMilliseconds = 1000.0;
+constexpr double kVyMinUpdateIntervalS = 0.003;
+constexpr double kVyMinBaselineS = 0.035;
+constexpr std::size_t kVyHistoryCapacity = 16;
 
 std::string normalizedFrame(const std::string & frame)
 {
@@ -184,6 +188,7 @@ private:
       !positive(pose_jump_distance_m_) || !positive(pose_jump_hold_s_) ||
       !positive(pose_jump_motion_tolerance_m_) || !positive(pose_jump_max_acceleration_mps2_) ||
       !positive(vy_filter_tau_s_) || !positive(vy_max_interval_s_) ||
+      vy_max_interval_s_ < kVyMinBaselineS ||
       !positive(vy_max_abs_mps_) || vy_min_consistent_samples_ < 2)
     {
       throw std::invalid_argument("invalid MPC ROS timing, freshness, or state-estimation parameters");
@@ -246,10 +251,17 @@ private:
     trajectory_received_ = received;
   }
 
-  void resetVy()
+  void resetVyFilter()
   {
     vy_consistent_samples_ = 0;
     filtered_vy_ = 0.0;
+  }
+
+  void resetVy()
+  {
+    resetVyFilter();
+    vy_history_size_ = 0;
+    vy_history_next_ = 0;
   }
 
   bool isPoseJump(const VehicleState & next, double dt) const
@@ -261,32 +273,51 @@ private:
     return travel_m >= pose_jump_distance_m_ && travel_m > expected_distance_m;
   }
 
-  void estimateVy(const VehicleState & next, double dt)
+  void estimateVy(
+    const VehicleState & next, const VehicleState & previous, double baseline_s, double update_s)
   {
     // Project the causal displacement onto the rear-axle body frame at the interval midpoint.
     // Reject inconsistent odometry and localization corrections before using dynamic MPC.
-    const double heading_change = std::remainder(next.yaw - state_.yaw, 2.0 * kPi);
-    const double mid_yaw = state_.yaw + 0.5 * heading_change;
-    const double dx = next.x - state_.x;
-    const double dy = next.y - state_.y;
-    const double vx = (std::cos(mid_yaw) * dx + std::sin(mid_yaw) * dy) / dt;
-    const double vy = (-std::sin(mid_yaw) * dx + std::cos(mid_yaw) * dy) / dt;
-    const double mean_vx = 0.5 * (state_.vx + next.vx);
-    const double mean_yaw_rate = 0.5 * (state_.yaw_rate + next.yaw_rate);
+    const double heading_change = std::remainder(next.yaw - previous.yaw, 2.0 * kPi);
+    const double mid_yaw = previous.yaw + 0.5 * heading_change;
+    const double dx = next.x - previous.x;
+    const double dy = next.y - previous.y;
+    const double vx = (std::cos(mid_yaw) * dx + std::sin(mid_yaw) * dy) / baseline_s;
+    const double vy = (-std::sin(mid_yaw) * dx + std::cos(mid_yaw) * dy) / baseline_s;
+    const double mean_vx = 0.5 * (previous.vx + next.vx);
+    const double mean_yaw_rate = 0.5 * (previous.yaw_rate + next.yaw_rate);
     if (
       !std::isfinite(vx) || !std::isfinite(vy) || std::abs(vy) > vy_max_abs_mps_ ||
       std::abs(vx - mean_vx) > 1.5 + 0.25 * std::abs(mean_vx) ||
-      std::abs(heading_change / dt - mean_yaw_rate) > 0.75 ||
+      std::abs(heading_change / baseline_s - mean_yaw_rate) > 0.75 ||
       std::abs(mean_vx) < 0.5)
     {
       resetVy();
       return;
     }
-    const double alpha = -std::expm1(-dt / vy_filter_tau_s_);
+    const double alpha = -std::expm1(-update_s / vy_filter_tau_s_);
     filtered_vy_ = vy_consistent_samples_ == 0 ? vy : filtered_vy_ + alpha * (vy - filtered_vy_);
     if (vy_consistent_samples_ < vy_min_consistent_samples_) {
       ++vy_consistent_samples_;
     }
+  }
+
+  void updateVy(const VehicleState & next, const ros::Time & stamp, double update_s)
+  {
+    // Use the nearest sufficiently old pose to smooth asynchronous UDP position increments.
+    for (std::size_t offset = 1; offset <= vy_history_size_; ++offset) {
+      const auto index = (vy_history_next_ + kVyHistoryCapacity - offset) % kVyHistoryCapacity;
+      const auto & sample = vy_history_[index];
+      const double baseline_s = (stamp - sample.stamp).toSec();
+      if (baseline_s > vy_max_interval_s_) {
+        break;
+      }
+      if (baseline_s >= kVyMinBaselineS) {
+        estimateVy(next, sample.state, baseline_s, update_s);
+        return;
+      }
+    }
+    resetVyFilter();
   }
 
   void stateCallback(const nav_msgs::Odometry::ConstPtr & message)
@@ -328,8 +359,10 @@ private:
         trajectory_.clear();
         trajectory_received_ = ros::SteadyTime{};
         trajectory_not_before_ = message->header.stamp;
-      } else if (settings_.model == "dynamic" && dt >= 0.003 && dt <= vy_max_interval_s_) {
-        estimateVy(next, dt);
+      } else if (
+        settings_.model == "dynamic" && dt >= kVyMinUpdateIntervalS && dt <= vy_max_interval_s_)
+      {
+        updateVy(next, message->header.stamp, dt);
       } else {
         resetVy();
       }
@@ -340,6 +373,11 @@ private:
 
     next.vy = filtered_vy_;
     next.vy_valid = vy_consistent_samples_ >= vy_min_consistent_samples_;
+    if (settings_.model == "dynamic") {
+      vy_history_[vy_history_next_] = {message->header.stamp, next};
+      vy_history_next_ = (vy_history_next_ + 1) % kVyHistoryCapacity;
+      vy_history_size_ = std::min(vy_history_size_ + 1, kVyHistoryCapacity);
+    }
     state_ = next;
     state_frame_ = frame;
     state_received_ = received;
@@ -539,6 +577,14 @@ private:
   int vy_min_consistent_samples_{3};
   int vy_consistent_samples_{0};
   double filtered_vy_{0.0};
+  struct StampedState
+  {
+    ros::Time stamp;
+    VehicleState state;
+  };
+  std::array<StampedState, kVyHistoryCapacity> vy_history_{};
+  std::size_t vy_history_size_{0};
+  std::size_t vy_history_next_{0};
 
   std::vector<ReferencePoint> trajectory_;
   VehicleState state_;

@@ -31,7 +31,6 @@ GOAL_HOLD_S = 0.25
 STOP_MAX_SPEED_MPS = 0.05
 STOP_HOLD_S = 0.5
 PARK = 1
-DRIVE = 4
 EXTERNAL_CONTROL = 2
 
 
@@ -295,8 +294,8 @@ class TrialMonitor:
                 issue = observations["odometry_issue"]
             elif not observations["collision_status_fresh"]:
                 issue = "no fresh CollisionData after scenario reset"
-            elif observations["gear"] not in (PARK, DRIVE):
-                issue = "no fresh Park or Drive status after scenario reset"
+            elif observations["gear"] != PARK:
+                issue = "no fresh Park status after scenario reset"
             elif observations["control_mode"] != EXTERNAL_CONTROL:
                 issue = "no fresh External Control status after scenario reset"
             else:
@@ -310,7 +309,7 @@ class TrialMonitor:
             if now >= deadline:
                 raise TrialFailure(status, issue, observations)
             if odom is None or not observations["collision_status_fresh"] or (
-                observations["gear"] not in (PARK, DRIVE) or observations["control_mode"] != EXTERNAL_CONTROL
+                observations["gear"] != PARK or observations["control_mode"] != EXTERNAL_CONTROL
             ):
                 hold.clear()
             self._wait(deadline - now)

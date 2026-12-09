@@ -16,7 +16,7 @@ import time
 from xml.etree import ElementTree
 import xmlrpc.client
 
-from morai_ab import bundled_reference, reference_message, require_isolated_master, sha256
+from morai_ab import VALIDATOR_NETWORK_PROFILE, bundled_reference, reference_message, require_isolated_master, sha256
 from replay_benchmark import LocalMasterTransport, start_process, stop_process, wait_ready
 
 
@@ -34,7 +34,8 @@ BAG_TOPICS = (
     "/control/command/steering", "/control/autoware/controller_valid",
     "/control/autoware/failure_reason", "/purepursuit_autoware/debug/controller_state",
     "/mpc_lateral_controller/debug/timing", "/mpc_lateral_controller/debug/solver_status",
-    "/mpc_lateral_controller/debug/active_model", "/tf", "/tf_static",
+    "/mpc_lateral_controller/debug/active_model", "/mpc_lateral_controller/debug/estimated_vy",
+    "/mpc_lateral_controller/debug/estimated_vy_valid", "/competition/raw_twist", "/tf", "/tf_static",
 )
 
 
@@ -178,6 +179,8 @@ def load_scenario(path, request):
 
     if (request["host"], request["port"]) != ("127.0.0.1", 9095):
         raise ValueError("expected the local MORAI ScenarioLoad endpoint")
+    if not request["request"]["load_network_connection_data"]:
+        raise ValueError("scenario loads must reconnect the validator network sidecar")
     with MoraiScenarioLoadClient({"morai.scenario_load_udp": request}) as client:
         return client.send(path)
 
@@ -212,15 +215,24 @@ def bag_receipt(path):
         return {"topic_counts": counts, "recorded_terminal_brake_and_ego": terminal_brake}
 
 
+def release_sender(process, graph):
+    stop_process(process)
+    deadline = time.monotonic() + 2
+    while SENDER in graph.snapshot()[1].get(CTRL, []):
+        if time.monotonic() >= deadline:
+            raise RuntimeError("command transport has not released its ROS subscription")
+        time.sleep(0.05)
+
+
 def execute(args, repo, manifest, points, launch, launch_args):
     import rospy
     from morai_trial_monitor import TrialFailure, TrialMonitor
 
     require_isolated_master(args.master_uri)
     scenario, network = scenario_paths(args.bundle, manifest, args.scenario_dir)
-    local_profile = repo / "configs/network/ego_network_competition_local.json"
+    local_profile = repo / VALIDATOR_NETWORK_PROFILE
     if json.loads(network.read_text()) != json.loads(local_profile.read_text()):
-        raise ValueError("staged network profile must match the local MORAI competition profile")
+        raise ValueError("staged network profile must match the local MORAI validator profile")
     script = Path(__file__).with_name("morai_ab.py")
     graph = Graph(args.master_uri)
     output = args.output
@@ -257,19 +269,33 @@ def execute(args, repo, manifest, points, launch, launch_args):
         ])
         wait_ready("bag recorder", 12, record, lambda: RECORDER in graph.snapshot()[1].get("/Ego_topic", []))
         graph.idle()
-        state["status"] = "SCENARIO_REQUESTED"
-        write_state(output, state)
+        gate = CommandGate()
+        stack.callback(gate.close)
+        park_at = time.monotonic()
+        prepare_sender = start_process(stack, output, "prepare_park_sender", park_launch)
         try:
+            wait_ready("startup Park sender", 8, prepare_sender, lambda: (
+                SENDER in graph.snapshot()[1].get(CTRL, [])
+                and rospy.get_param(f"{SENDER}/gear", 0) == 1
+            ))
+            graph.assert_owners(armed=False, reference_ready=False)
+            state["preload_park"] = monitor.wait_stopped(park_at, 8, require_park=True)
+            state["status"] = "SCENARIO_REQUESTED"
+            write_state(output, state)
             load_at = monitor.mark_reload()
             state["scenario_load_bytes"] = load_scenario(scenario, manifest["scenario_load_udp"])
             state["start"] = monitor.wait_at_start(load_at, 15)
         except TrialFailure as exc:
             state["start"] = exc.to_dict()
             state["status"] = "START_UNCONFIRMED"
+            try:
+                state["park"] = monitor.wait_stopped(time.monotonic(), 8, require_park=True)
+            except TrialFailure as park_failure:
+                state["stop_error"] = str(park_failure)
+                state["status"] = "STOP_UNCONFIRMED"
             write_state(output, state)
             return state
-        gate = CommandGate()
-        stack.callback(gate.close)
+        release_sender(prepare_sender, graph)
         sender = start_process(stack, output, "drive_sender", sensor_launch)
         controller = None
         try:
@@ -317,12 +343,7 @@ def execute(args, repo, manifest, points, launch, launch_args):
                 state["stop"] = monitor.wait_stopped(brake_at, 12)
                 if sender.poll() is not None:
                     raise RuntimeError("drive transport exited before verified stop")
-                stop_process(sender)
-                deadline = time.monotonic() + 2
-                while SENDER in graph.snapshot()[1].get(CTRL, []):
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError("drive transport has not released its ROS subscription")
-                    time.sleep(0.05)
+                release_sender(sender, graph)
                 parked_after = time.monotonic()
                 park = start_process(stack, output, "park_sender", park_launch)
                 wait_ready("Park command sender", 8, park, lambda: (

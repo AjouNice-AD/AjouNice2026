@@ -17,6 +17,11 @@ import numpy as np
 import yaml
 
 
+VALIDATOR_NETWORK_PROFILE = (
+    "base_ws/src/planning_addons/planning_scenario_validator/config/internal/generated/"
+    "ego_network_validator_local.json"
+)
+
 CORNERS = {
     "A": {
         "xy_m": (33.5, 194.0), "radius_m": 16.0, "snapshot_s": 35.48,
@@ -172,13 +177,16 @@ def prepare(args):
     network_directory = scenario_directory / "EgoNetwork"
     network_directory.mkdir(parents=True)
     scenario_config["paths"]["files"].update(map_config["paths"]["files"])
+    scenario_config["paths"]["files"]["scenario_network_template_json"] = VALIDATOR_NETWORK_PROFILE
     scenario_config["paths"]["directories"].update({
         "scenario_directory": str(scenario_directory.relative_to(repo)),
         "scenario_network_directory": str(network_directory.relative_to(repo)),
     })
     scenario_config["morai"] = {**map_config["morai"], **runtime_config["morai"]}
+    scenario_config["scenario_generation"]["initial_gear"] = 1  # Park until the trial is armed.
+    scenario_config["morai"]["scenario_load_udp"]["request"]["load_network_connection_data"] = True
 
-    scenario_file = f"mpc_ab_{args.corner.lower()}_{checksum[:10]}.json"
+    scenario_file = f"mpc_ab_{args.corner.lower()}_pv_{checksum[:10]}.json"
     row = ManifestRow(
         1, "mpc_ab", args.corner.lower(), reference_path.name, scenario_file,
         speed, reference_path, scenario_directory / scenario_file, 2,
@@ -202,6 +210,7 @@ def prepare(args):
         "target_speed_kph": speed,
         "stop_decel_mps2": stop_decel,
         "initial_speed_kph": scenario_config["scenario_generation"]["initial_speed_kph"],
+        "initial_gear": scenario_config["scenario_generation"]["initial_gear"],
         "map_to_morai": {"xyz": transform["xyz"], "yaw_rad": transform["rpy"][2]},
         "heading_offset_deg": heading_offset_deg,
         "source_bag": str(bag_path),

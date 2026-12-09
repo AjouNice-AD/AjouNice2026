@@ -24,6 +24,7 @@
 | [구현 빌드와 기록 재생](09-offline-benchmark.md) | 독립 설치, shadow 검증, 예측 단계별 시간을 재현하는 방법 |
 | [MORAI 고정 경로 시험](10-closed-loop-runbook.md) | 같은 출발 자세·경로·목표속도로 PP/MPC를 실행하고 GT와 차체 외곽을 채점하는 방법 |
 | [조향 응답과 동역학 초기 식별](11-calibration-evidence.md) | 정차 네 바퀴 하중, 조향 지연, 유효 동역학 계수 및 분리 기록 예측 결과 |
+| [K-City 실제 MORAI 주행](12-morai-results.md) | B의 초기 실패를 복구한 조건, PP와 MPC의 실측 폐루프 및 후보 선정 근거 |
 
 ## 첫 평가에 사용할 구간과 데이터
 

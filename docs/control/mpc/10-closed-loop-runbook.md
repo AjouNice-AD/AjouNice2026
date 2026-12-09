@@ -23,7 +23,7 @@ ROS Noetic, MORAI 브리지·GT·PP를 빌드한 지원 overlay, 대상 MPC를 �
 export AJOUNICE_ROOT=/home/jihun/AjouNice2026_mpc
 export MPC_AB="$AJOUNICE_ROOT/base_ws/src/control/mpc_lateral_controller/scripts/morai_ab.py"
 export MPC_CORNER=A  # A, B, C, D, E 중 선택
-export MPC_BUNDLE="$AJOUNICE_ROOT/artifacts/evaluation/mpc_ab_${MPC_CORNER,,}_20261209"
+export MPC_BUNDLE="$AJOUNICE_ROOT/artifacts/evaluation/mpc_ab_${MPC_CORNER,,}_pv_20261209"
 
 # 해당 경로에 bundle이 없을 때만 생성한다. PP와 MPC가 같은 bundle을 사용한다.
 python3 "$MPC_AB" prepare --repo-root "$AJOUNICE_ROOT" \
@@ -36,7 +36,7 @@ B에서 41 km/h를 평가할 때는 `--target-speed-kph 41 --tail-m 60`을 추�
 
 ## 2. 세션 분리 및 초기화
 
-MORAI 운영자와 실행 시간을 합의해 simulator, UDP 소켓, Ego 차량 조작권을 한 세션에 배정한다. 아래는 로컬 개발 F4 네트워크 프로파일 전용이다. 새 ROS master는 ROS 그래프만 분리한다. `ss -lunp`와 F4 화면을 확인해 기존 작업의 MORAI UDP 채널과 겹치는 수신기·송신기가 정리된 뒤 시작한다. 기존 작업이 진행 중이면 A/B는 그 세션이 끝날 때까지 대기한다.
+MORAI 운영자와 실행 시간을 합의해 simulator, UDP 소켓, Ego 차량 조작권을 한 세션에 배정한다. F4에서 [검증기용 로컬 Ego Network](../../../base_ws/src/planning_addons/planning_scenario_validator/config/internal/generated/ego_network_validator_local.json)를 Load하고 `127.0.0.1:9095`가 열렸는지 확인한다. 새 ROS master는 ROS 그래프만 분리한다. `ss -lunp`와 F4 화면을 확인해 기존 수신기·송신기가 정리된 뒤 시작한다.
 
 ```bash
 export ROS_MASTER_URI=http://127.0.0.1:11441
@@ -65,7 +65,7 @@ test -d "$MORAI_SCENARIOS/EgoNetwork" &&
 roslaunch sensor_interface morai_udp_interface.launch repo_root:="$AJOUNICE_ROOT" \
   network_config:="$MPC_BUNDLE/$MPC_NETWORK" enable_sensors:=false enable_lidar:=false \
   enable_ego_network:=true enable_ego_vehicle_status:=true enable_object_info:=false \
-  enable_control:=true
+  enable_control:=false
 ```
 
 ```bash
@@ -75,49 +75,11 @@ roslaunch bringup maptf_morai_deg_correction.launch repo_root:="$AJOUNICE_ROOT" 
   projector_file:="$AJOUNICE_ROOT/kcity_map/lanelet_map/map_projector_info_v1.yaml"
 ```
 
-매 trial 전 새 제어기가 아직 없는 상태에서 아래 로더를 **한 번** 실행한다. 로컬 `127.0.0.1:9095`만 사용하고, 기존 [ScenarioLoad 구현](../../../base_ws/src/control/trajectory_batch_runner/src/trajectory_batch_runner/morai_udp_client.py)으로 패킷을 만든다. UDP 송신 후에는 `check-start`로 실제 적용 여부를 확인한다. 아래 검사에서 다른 제어기나 송신기가 보이면 해당 trial을 보류한다.
-
-```bash
-python3 - "$MPC_BUNDLE/case.json" "$MORAI_SCENARIOS" <<'PY'
-import hashlib
-import json
-import os
-from pathlib import Path
-import sys
-
-import rosgraph
-from trajectory_batch_runner.morai_udp_client import MoraiScenarioLoadClient
-
-assert os.environ.get("ROS_MASTER_URI") == "http://127.0.0.1:11441"
-pups, subs, _ = rosgraph.Master("/mpc_ab_scenario_loader").getSystemState()
-assert not dict(pups).get("/ctrl_cmd")
-assert dict(subs).get("/ctrl_cmd") == ["/morai_ctrl_cmd_udp_sender"]
-case = json.loads(Path(sys.argv[1]).read_text())
-scenario_dir = Path(sys.argv[2])
-scenario = scenario_dir / Path(case["scenario_file"]).name
-network = scenario_dir / "EgoNetwork" / Path(case["network_file"]).name
-assert hashlib.sha256(scenario.read_bytes()).hexdigest() == case["scenario_sha256"]
-assert hashlib.sha256(network.read_bytes()).hexdigest() == case["network_sha256"]
-request = case["scenario_load_udp"]
-assert (request["host"], request["port"]) == ("127.0.0.1", 9095)
-
-class CaseConfig:
-    def get(self, key):
-        assert key == "morai.scenario_load_udp"
-        return request
-
-with MoraiScenarioLoadClient(CaseConfig()) as loader:
-    print(f"{loader.send(scenario)} bytes sent for {scenario.stem}")
-PY
-
-python3 "$MPC_AB" check-start --bundle "$MPC_BUNDLE" --master-uri "$ROS_MASTER_URI"
-```
-
-`check-start`는 `/ctrl_cmd` 발행자가 없는 상태에서 최신 GT odometry 5개가 0.5 m·5° 이내이며 속도 ≤0.15 m/s인지 확인한다. 로드가 늦으면 먼저 F4의 로드 결과와 Ego stream을 확인하고 다시 시작 검사한다. 같은 `case.json`을 쓰는 PP·MPC trial의 출발 허용오차는 동일하다.
+실행기는 로드 전부터 Park와 제동을 유지한다. 로드 패킷은 `127.0.0.1:9095`로 보내고 검증기용 sidecar를 다시 연결한다. 새 GT가 0.5 m·5° 이내이고 속도 ≤0.15 m/s인지 확인한다. Park와 External Control, CollisionData의 새 표본도 필요하다. 복구가 필요하면 F4의 상태와 Ego 수신을 확인한다. 로드 중 제어권과 UDP가 끊긴 경과는 [실제 MORAI 검증](12-morai-results.md)에 기록했다.
 
 ## 3. 기록 후 후보 하나만 실행
 
-반복 시험은 `run_morai_trial.py`를 우선 사용한다. 2절까지 준비하되 브리지는 **`enable_control:=false`**로 시작하고, 2절의 수동 ScenarioLoad는 생략한다. 실행기가 bag을 연 뒤 ScenarioLoad, 시작 자세 검사, 단일 제어기 기동, 고정 참조 발행을 수행한다. 먼저 아래 명령에서 `--execute-exclusive-morai`를 생략해 후보·bundle·출력 경로를 확인할 수 있다.
+반복 시험은 `run_morai_trial.py`를 사용한다. 실행기가 bag을 연 뒤 Park와 제동을 확인하고 ScenarioLoad, 시작 자세 검사, 단일 제어기 기동, 고정 참조 발행을 수행한다. 먼저 아래 명령에서 `--execute-exclusive-morai`를 생략해 후보·bundle·출력 경로를 확인할 수 있다.
 
 ```bash
 python3 "$AJOUNICE_ROOT/base_ws/src/control/mpc_lateral_controller/scripts/run_morai_trial.py" \
