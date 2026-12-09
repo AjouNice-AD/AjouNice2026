@@ -1,8 +1,21 @@
-# 기존 대회 시나리오에서 횡 MPC 실행
+# 횡방향 MPC 실행
+
+두 모델은 동일한 횡제어 입출력과 종방향 PI를 사용한다. `dynamic`은 선형 다이나믹 바이시클이고 `dynamic_pacejka`는 앞뒤 축의 Magic Formula 횡력을 적용한다. 두 모델의 실행 주기는 50 Hz다. 저속에서는 키네마틱 모델을 사용한다. Pacejka 설정에는 실측한 속도와 앞뒤 축별 슬립 범위가 필요하다. [모델 설계](../../../../docs/control/mpc/03-controller-design.md) · [Pacejka 검증](../../../../docs/control/mpc/19-pacejka-identification.md)
+
+## 고정 경로에서 두 모델 비교
+
+| `model` | 검증에 사용한 `mpc_config` |
+| --- | --- |
+| `dynamic` | [`config/ioniq5_linear_kc922_trial.yaml`](config/ioniq5_linear_kc922_trial.yaml) |
+| `dynamic_pacejka` | [`config/ioniq5_pacejka_kc922_trial.yaml`](config/ioniq5_pacejka_kc922_trial.yaml) |
+
+표의 설정은 K-City 41 km/h 포장 차로 변경 폐루프에 사용한 후보들이다. 같은 MORAI 차량, 참조 궤적, 종방향 PI와 odometry를 지정하여 `run_morai_trial.py --model … --mpc-config …`에서 비교한다. 좌우 반복과 다른 속도에서 확인한 범위는 실험 문서에 기록했다. [실행 순서](../../../../docs/control/mpc/10-closed-loop-runbook.md) · [폐루프 결과](../../../../docs/control/mpc/20-dynamic-pilots.md)
+
+## 기존 대회 시나리오에서 횡 MPC 실행
 
 `scripts/run_planning_scenario.py`는 Planning Scenario Validator의 시나리오 로드, 경로 요청, 제동으로 대기하는 절차, ROS bag 녹화와 판정을 이용한다. 기존 PP를 횡 MPC로 교체하는 지점은 `pp_pi_autoware.launch` 호출 한 곳이다. 기존 종방향 PI와 MORAI UDP 송신기를 사용하고, 측위 방식에 따라 원래 제어기와 같은 odometry 토픽을 구독한다.
 
-## 실행
+### 실행
 
 아래 예는 검증한 Planning AW149 설치와 MPC 후보 빌드를 사용한다. `MPC_CAMPAIGN`은 시나리오와 목표 자세, 시간 제한, 센서와 네트워크, 녹화 목록을 지정하는 편집용 YAML이다. 대회 기존 YAML로부터 새 캠페인을 만들 때 장면 JSON과 플래닝 설정을 그대로 사용하고, 후보별 결과 경로를 지정한다.
 
