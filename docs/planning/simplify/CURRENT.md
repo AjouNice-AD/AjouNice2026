@@ -101,3 +101,28 @@ ObstacleSlowDown·ObstacleStop의 포팅 당시 단독 launch와 테스트까지
 - `20261209T053231_074542_wave_bpp_sampling_04` REVIEW (COLLISION), 접촉 물체 [15]
 - `20261209T054026_417901_wave_bpp_sampling_05` PASS (SUCCESS)
 - `20261209T054627_946049_wave_bpp_sampling_06` PASS (SUCCESS)
+
+
+### 누적 설치본의 17441 접촉 비교
+
+클린 설치 02는 출발 69.00초에 이미 기록한 Route A 고정 물체 `17441`과 접촉했다. 클린 설치 03은 같은 위치를 통과했다. 양쪽 모두 접촉 또는 대응 위치 전 4초 구간의 다섯 샘플에서 물체가 인식됐고 근처 SOA 폴리곤은 없었다. Cruise는 `outside_low_velocity` 또는 `crossing_angle`로 제외했다. 대응 위치 0.25초 전 경로선과 물체 추정 중심의 거리는 실패 1.91 m, 통과 2.33 m였다. 이 수치는 실제 차체 간격과 다르다. 기록은 `planner_logs/analysis/planning_simplify_wave_20261209/clean_contact.jsonl`에 보관했다.
+
+
+### 최종 누적 클린 설치
+
+Planning과 base를 전체 클린 빌드했다. 029는 9회 중 5회 통과했으며 마지막 두 주행에서 A→B, 결승선, 충돌 0건, 필수 토픽 및 FATAL 검사를 통과했다. 마지막 두 주행의 새 ROS 오류 유형은 0건이다. 전체 실행 경로와 실패는 `planner_logs/analysis/planning_simplify_wave_20261209/clean_results.json`에 남겼다.
+- `20261209T055218_829288_wave_clean_01` PASS (SUCCESS)
+- `20261209T063343_972536_wave_clean_02` REVIEW (COLLISION), 접촉 물체 [17441]
+- `20261209T063706_758116_wave_clean_03` PASS (SUCCESS)
+- `20261209T064251_232475_wave_clean_04` REVIEW (COLLISION), 접촉 물체 [15]
+- `20261209T064819_160539_wave_clean_05` PASS (SUCCESS)
+- `20261209T065416_204086_wave_clean_06` REVIEW (TIMEOUT)
+- `20261209T070652_923029_wave_clean_retry_01` REVIEW (COLLISION), 접촉 물체 [17441]
+- `20261209T071016_125302_wave_clean_retry_02` PASS (SUCCESS)
+- `20261209T071602_543201_wave_clean_retry_03` PASS (SUCCESS)
+
+클린 설치 감사에서 Planning 148개, base 27개, ELF 223개를 확인했다. 제거 패키지 설치 흔적과 미해결 라이브러리는 0개다. 소스에서 펼친 대회 파라미터는 후보판과 동일했고 Parking launch는 costmap·freespace 노드를 모두 포함한다. 제거판과 누적 클린 설치본의 ELF 변경 목록은 `planner_logs/analysis/planning_simplify_runs/20261209T055218_829288_wave_clean_01/structural_verification.json`에 있다.
+
+단독 Path Sampler는 초기 세 주행 중 1회 완주, 2회 타임아웃됐다. 두 정지는 Route B 이후 고주로 lanelet `201439`에서 일어났고, BVP와 하류 궤적이 0속도였다. 해당 QP 경고는 이전 기준 주행에도 있었다. 패키지를 복구한 기준판은 완주했고, BPP·BVP·Path Optimizer 라이브러리 해시는 복구판과 삭제판에서 일치했다. 동일 진단 토픽으로 삭제판을 다시 시험한 두 주행이 연속 통과해 채택했다. 초기 기록과 비교는 `planner_logs/analysis/planning_simplify_wave_20261209/path_sampler_results.json`, `planner_logs/analysis/planning_simplify_wave_20261209/path_sampler_pass_stall_compare.txt`에 있다. 초기 세 번째 타임아웃 bag은 `20261209T044449_932267_wave_path_sampler_03`에 보존돼 있다. 초기 두 번째 실패 run의 ROS 타입 연결 오류 1건은 진단 구독자가 일으켰다.
+
+BPP SamplingPlanner 삭제판에서 재설치 스크립트 테스트 46개와 BPP 플러그인 탐색·SideShift 경로 발행 테스트 2개를 통과했다. 공용 Validator 검사기, DetectionArea·OcclusionSpot과 외부 요청 차선변경은 [후보 목록](CANDIDATES.md)에 남아 있다.
