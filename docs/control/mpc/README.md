@@ -1,8 +1,14 @@
 # MORAI 50 Hz 횡방향 MPC
 
-대상 차량은 **`2023_Hyundai_Ioniq5`**다. K-City 2025와 KIAPI를 주행했고, 관측한 MORAI는 Linux **`v.S4.251001.MolitComp03_Linux`** 빌드다. PP 입출력과 종방향 PI를 공유하는 50 Hz 횡 MPC를 `control/mpc`에 구현했다. 선형 다이나믹 바이시클은 `dynamic`, Pacejka 비선형 다이나믹 바이시클은 `dynamic_pacejka`로 선택한다. 선형은 개별 B32·D58 파일럿에서 통과 설정을 찾았고, Pacejka는 41 km/h 차로 변경을 완주해 PP 추종 오차를 기준으로 튜닝 중이다. [실차 시뮬레이션 평가](20-dynamic-pilots.md)
+대상 차량은 **`2023_Hyundai_Ioniq5`**다. MORAI Linux **`v.S4.251001.MolitComp03_Linux`**에서 PP와 입출력 및 종방향 PI를 공유하는 두 50 Hz 횡 MPC를 구현했다. 선형 다이나믹 바이시클은 `dynamic`, Pacejka 비선형 다이나믹 바이시클은 `dynamic_pacejka`로 선택한다. [제어기 패키지](../../../base_ws/src/control/mpc_lateral_controller/README.md)
 
-## 제안하는 진행 순서
+## 현재 검증 범위
+
+- K-City 41 km/h 좌·우 차로 변경에서 PP와 두 MPC를 각각 세 번씩 실행했다. 별도 우측 경로에서 PP 대비 같은 반복의 횡오차 RMS 중앙 개선률은 선형 **38.5%**, Pacejka **44.7%**였다. 선형은 별도 32·58 km/h 코너 파일럿과 대회 코스 005 완주도 확인했다. [폐루프 기록과 한계](20-dynamic-pilots.md)
+- K-City·KIAPI·직선 고속도로의 포장면에서 최대 약 **142.5 km/h**까지 차량 응답을 계측했다. 고속 원본은 이후 종횡 통합 모델의 식별에도 사용할 수 있도록 보존한다. Pacejka 주행 설정의 지원 범위는 현재 6–16.67 m/s 및 앞뒤 축별 슬립 범위다. [계측 결과](18-pp-identification-results.md) · [Pacejka 모델과 경계](19-pacejka-identification.md)
+- K-City 운영 도로 방향 1,201개에 대해 속도 제한과 평가 경로를 조사했다. 전체 구간의 폐루프 검증 및 두 모델의 최종 채택 판정은 진행 중이다. [구간 분모와 완료 기준](04-driving-and-evaluation.md)
+
+## 개발 및 검증 순서
 
 1. **현재 PP의 입출력을 고정한다.** `/planning/trajectory`와 Smooth odometry를 사용해 타이어 조향각과 유효 신호를 내보낸다. 종방향 PI와 MORAI UDP 송신기는 공통으로 사용한다.
 2. **기존 PP 기록과 전용 입력으로 MORAI 차량 반응을 식별한다.** K-City와 대회 코스의 정상 주행은 PP와 기존 종방향 PI로 수집한다. PP 주행에서 부족한 조향 과도응답, 가감속과 큰 슬립 조건은 확인한 포장 시험로에서 계획 입력으로 채운다. 명령과 실제 바퀴각·페달·차체 응답을 동기화한다. [수집과 데이터 분할](06-data-pipeline.md)
