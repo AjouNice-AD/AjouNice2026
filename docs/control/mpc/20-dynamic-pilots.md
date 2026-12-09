@@ -14,6 +14,8 @@
 
 D58의 별도 포장 확인은 20 m 간격으로 시작과 끝까지 8곳에서 수행했다. 같은 참조·PI와 조향 변화 가중치 12 및 변화 상한 6°/s를 쓴 Pacejka 후보가 실제 약 57.7 km/h로 우회전을 통과했다. 공통 126점에서 PP·두 선형 비교·Pacejka의 횡오차 RMS는 **29.96 / 9.33·9.40 / 27.19 cm**였고, Pacejka의 헤딩 p95는 PP 1.66°에서 0.97°로 줄었다. Pacejka는 내측으로 평균 27.12 cm 치우쳤다. 완주·정차·Park, 무충돌, 차체 외곽 초과 0, 활성 824/824틱과 20 ms 초과 0, 발행 p99 0.749 ms를 확인했다. PP 대비 RMS 15% 개선과 절대 RMS 20 cm 기준은 미달했다. 원본과 공통 채점은 `artifacts/evaluation/mpc_pacejka_native_replay_20261210/live_resolution/d58_measured_commission/D58_measured_pacejka_sb7w46st/`에 있다.
 
+같은 조향 상한에서 가중치만 6으로 낮춘 D58 재시험에서 PP 대비 횡오차 RMS가 약 15% 줄어 25.40 cm였고, 절대 20 cm 기준은 미달했다. 829/829 활성 틱이 유효했고 기한 초과 0회, 발행 p99 0.735 ms였다. 무충돌·무이탈 완주와 Park를 확인했다.
+
 B32에 가중치 0.9와 yaw 필터 0.12 s를 사용했을 때 RMS가 26.09 cm이고 차체 외곽이 벗어난 표본은 51개였다. 가중치 0.03, yaw 필터 0.08 s로 재시험해 결과를 복구했다. 서로 다른 속도·곡률에서 같은 가중치와 변화율 한도를 적용할 때 생기는 손실을 확인했다.
 
 ### B32의 Pacejka 예측 범위와 실제 코너 진입
@@ -92,6 +94,10 @@ Smooth 측위·플래닝·종방향 PI를 유지하고 선형 MPC 가중치 6, y
 
 부분 주행의 원본은 `artifacts/evaluation/mpc_fullstack_r6_005_supervisor_20261210/active_005_4hvagzxa/`, 공통 단면 그래프와 채점 결과는 `artifacts/evaluation/mpc_fullstack_005_schedule_score_20261210/comparison_acnj27yw/`에 있다.
 
+#### 저속 가중치 1.5의 재시험
+
+34 km/h 이하 가중치를 1.5로 낮추고 36·40 km/h의 2.5·6은 유지했다. Route A→B와 결승선을 확인했고 제어 시작 기준 231.77초에 무충돌로 완주해 Park했다. 각자의 온라인 참조에 대한 전체 RMS는 PP·고정 6·재시험에서 **17.28·24.26·17.34 cm**, 헤딩 p95는 **3.12·5.61·3.86°**였다. 20–40 km/h RMS는 19.22·35.30·26.32 cm였다. 공통 단면에서 고정 6 대비 자차가 A 37.85 cm, B 45.19 cm 안쪽으로 이동했다. 실제 40–65 km/h 타이어각 변화율 p95는 **6.59·4.51·4.95°/s**였고, 재시험의 이동 8,893틱에서 무효와 20 ms 초과는 각각 0회였다. 발행 p99는 0.432 ms였다. 가중치를 낮춘 뒤 고정 후보보다 추종이 개선됐으며, PP 대비 모든 추종 목표까지 통과한 결과는 아니다. 설정은 [대회 선형 후보](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_linear_competition_trial.yaml), 원본과 단면 그래프는 `mpc_fullstack_r6_005_supervisor_20261210/active_005_dphh_zzp/`와 `mpc_fullstack_005_schedule_score_20261210/comparison_sa15roqo/`에 있다.
+
 ## 별도 K-City 도로의 20·35 km/h 추종
 
 `kr082-20`과 `kr076-35`는 앞선 41 km/h 차로 변경과 겹치지 않는다. 두 경로의 시작·종료를 포함해 23곳에서 포장 위 Park를 사진과 native Ego로 확인했다. 각 경로에서 PP와 두 MPC가 충돌 없이 목표에 도달해 Park했다. 아래 횡오차 RMS는 경로별 공통 0.25 m station과 실제 속도가 맞는 구간의 값이다.
@@ -133,5 +139,7 @@ Smooth 측위·플래닝·종방향 PI를 유지하고 선형 MPC 가중치 6, y
 선형과 Pacejka의 다이나믹 모드 비중은 전체 이동 틱의 78.75%와 78.72%였다. 최대 반복 발행 p99는 각각 0.357 ms와 0.742 ms였고 유효 출력 누락이나 20 ms 초과는 없었다. 곡률이 큰 22개 공통 표본은 실제 약 22.6–22.7 km/h였으며, PP·선형·Pacejka 횡오차 RMS는 1.42·5.04·4.09 cm였다. 원본은 `mpc_kcity_paved_readiness_20261210/active_66vmst6u/`, 채점 근거는 `mpc_kcity_55_witness_20261210/kr55sw_native_audit/`에 있다.
 
 별도 `200311+` S자 구간은 217.95 m이며 같은 자세의 정차 사진 12곳에서 포장을 확인했다. 순정 PP가 목표 40·45·55 km/h 조건에서 모두 무충돌·무이탈 완주했다. 계획 정속 구간의 실제 속도 중앙값은 각각 39.83·44.79·54.74 km/h였다. 55 km/h 목표의 PP·선형 공통 870점에서 횡오차 RMS는 10.99→6.54 cm, 실제 조향 변화율 p95는 6.44→4.94°/s, 횡 jerk p95는 5.69→4.83 m/s³였다. 선형은 1,295틱 중 유효 누락 및 기한 초과가 0회였다. 원본과 채점은 `mpc_kcity_55_witness_20261210/kr311v55_linear_pp_comparison.json`에 연결했다.
+
+같은 `200311+` 목표 55 km/h에서 [Pacejka 가중치 2.5](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_pacejka_kr311_trial.yaml)와 native 요율 검증 launch를 사용했다. 공통 870점의 횡오차 RMS는 **4.18 cm**로 PP 대비 **62.0%**, 선형 대비 **36.1%** 감소했다. 실제 조향 변화율 p95는 4.53°/s, 횡 jerk p95는 4.53 m/s³였다. 무충돌·무이탈 완주 후 Park를 확인했고, 활성 1,294틱 모두 유효했으며 기한 초과 0회, 발행 p99 0.838 ms였다. 같은 경로와 순정 PI를 썼으며 최종 Pacejka는 native 요율을 공급하고 보관 PP·선형은 원래 GT 각속도를 공급했다. 이 비교의 원본은 `mpc_kcity_55_witness_20261210/kr311_causal_yaw_readiness/active_kr311_q5sn7kc4/`에 있다.
 
 원본·설정·점수는 `artifacts/evaluation/mpc_r12_native_trials_20261210/`와 `artifacts/evaluation/mpc_pacejka_native_replay_20261210/live_resolution/`에 있다. [비선형 계측·적합](19-pacejka-identification.md)

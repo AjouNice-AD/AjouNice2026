@@ -11,9 +11,13 @@
 
 표의 설정은 K-City 41 km/h 포장 차로 변경 폐루프에 사용한 후보들이다. 같은 MORAI 차량, 참조 궤적, 종방향 PI와 odometry를 지정하여 `run_morai_trial.py --model … --mpc-config …`에서 비교한다. 좌우 반복과 다른 속도에서 확인한 범위는 실험 문서에 기록했다. [실행 순서](../../../../docs/control/mpc/10-closed-loop-runbook.md) · [폐루프 결과](../../../../docs/control/mpc/20-dynamic-pilots.md)
 
+K-City `200311+` S자의 55 km/h 목표 시험에 사용한 [Pacejka 설정](config/ioniq5_pacejka_kr311_trial.yaml)은 `morai_validation_odometry.launch` 및 순정 PI와 함께 실행했다. 같은 시험의 PP·선형 결과와 운행 범위는 [S자 경로 결과](../../../../docs/control/mpc/20-dynamic-pilots.md#대회-도로에서의-별도-55-kmh-시험)에 있다.
+
 ## 기존 대회 시나리오에서 횡 MPC 실행
 
 `scripts/run_planning_scenario.py`는 Planning Scenario Validator의 시나리오 로드, 경로 요청, 제동으로 대기하는 절차, ROS bag 녹화와 판정을 이용한다. 기존 PP를 횡 MPC로 교체하는 지점은 `pp_pi_autoware.launch` 호출 한 곳이다. 기존 종방향 PI와 MORAI UDP 송신기를 사용하고, 측위 방식에 따라 원래 제어기와 같은 odometry 토픽을 구독한다.
+
+대회 `005` 완주에 사용한 [선형 다이나믹 바이시클 설정](config/ioniq5_linear_competition_trial.yaml)은 실제 속도 34·36·40 km/h에서 조향 변화 가중치 1.5·2.5·6을 보간한다. 기존 AW149 Smooth와 함께 실행했다. [대회 비교 결과](../../../../docs/control/mpc/20-dynamic-pilots.md#선형-mpc-대회-풀스택-005)
 
 ### 실행
 
