@@ -142,4 +142,6 @@ Smooth 측위·플래닝·종방향 PI를 유지하고 선형 MPC 가중치 6, y
 
 같은 `200311+` 목표 55 km/h에서 [Pacejka 가중치 2.5](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_pacejka_kr311_trial.yaml)와 native 요율 검증 launch를 사용했다. 공통 870점의 횡오차 RMS는 **4.18 cm**로 PP 대비 **62.0%**, 선형 대비 **36.1%** 감소했다. 실제 조향 변화율 p95는 4.53°/s, 횡 jerk p95는 4.53 m/s³였다. 무충돌·무이탈 완주 후 Park를 확인했고, 활성 1,294틱 모두 유효했으며 기한 초과 0회, 발행 p99 0.838 ms였다. 같은 경로와 순정 PI를 썼으며 최종 Pacejka는 native 요율을 공급하고 보관 PP·선형은 원래 GT 각속도를 공급했다. 이 비교의 원본은 `mpc_kcity_55_witness_20261210/kr311_causal_yaw_readiness/active_kr311_q5sn7kc4/`에 있다.
 
+같은 Pacejka 설정으로 두 번 더 시작·정지해 횡오차 RMS 4.07·4.05 cm를 기록했다. 세 반복의 PP 대비 개선 범위는 **62.0–63.2%**였고, 모두 지정 복도에서 무충돌 완주해 Park했다. 같은 PP·선형 기준 기록으로 반복 채점했다. 그래프는 `mpc_kcity_55_witness_20261210/kr311_causal_yaw_readiness/kr311_three_model_native.png`에 있다.
+
 원본·설정·점수는 `artifacts/evaluation/mpc_r12_native_trials_20261210/`와 `artifacts/evaluation/mpc_pacejka_native_replay_20261210/live_resolution/`에 있다. [비선형 계측·적합](19-pacejka-identification.md)
