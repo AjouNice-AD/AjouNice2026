@@ -272,9 +272,18 @@ def publish(args):
     manifest, points = bundled_reference(args.bundle)
     message = reference_message(points)
     rospy.init_node("mpc_ab_reference")
-    publisher = rospy.Publisher("/planning/trajectory", Trajectory, queue_size=1, latch=True)
     rospy.set_param("~reference_sha256", manifest["reference_sha256"])
+    if args.await_subscribers:
+        rospy.set_param("~release", False)
+        rospy.set_param("~ready", False)
+    publisher = rospy.Publisher("/planning/trajectory", Trajectory, queue_size=1, latch=True)
     rate = rospy.Rate(20)
+    if args.await_subscribers:
+        while not rospy.is_shutdown() and publisher.get_num_connections() < args.await_subscribers:
+            rate.sleep()
+        rospy.set_param("~ready", True)
+        while not rospy.is_shutdown() and not rospy.get_param("~release", False):
+            rate.sleep()
     while not rospy.is_shutdown():
         message.header.stamp = rospy.Time.now()
         publisher.publish(message)
@@ -455,6 +464,9 @@ def main():
         action = sub.add_parser(name)
         action.add_argument("--master-uri", required=True)
         action.add_argument("--bundle", type=Path, required=True)
+        if name == "publish":
+            action.add_argument("--await-subscribers", type=int, default=0,
+                                help="wait for this many connections and the runner's private release flag")
         action.set_defaults(func=operation)
 
     analysis = sub.add_parser("score", help="score a closed-loop bag from raw MORAI Ego poses")
@@ -463,6 +475,8 @@ def main():
     analysis.add_argument("--output", type=Path, required=True)
     analysis.set_defaults(func=score)
     args = parser.parse_args()
+    if args.mode == "publish" and args.await_subscribers < 0:
+        parser.error("--await-subscribers cannot be negative")
     try:
         args.func(args)
     except (OSError, ValueError) as exc:

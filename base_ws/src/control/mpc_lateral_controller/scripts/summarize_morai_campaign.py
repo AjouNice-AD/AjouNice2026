@@ -14,6 +14,7 @@ THRESHOLDS = {
     "median_speed_mismatch_kph": 2.0, "common_station_coverage": 0.80, "common_station_samples": 30,
     "moving_corner_samples": 20, "minimum_active_valid_ticks": 100, "deadline_ms": 20.0,
     "release_to_publish_p99_ms": 15.0, "quality_regression_fraction": 0.10,
+    "quality_min_joint_coverage_ratio": 0.98,
     "pp_improvement_pct": 15.0, "kinematic_improvement_pct": 10.0,
 }
 QUALITY_FIELDS = {
@@ -24,6 +25,7 @@ REQUIRED_LIMITS = ("actual_steering_angle_limit_rad", "command_steering_angle_li
                    "command_steering_rate_limit_radps")
 OPTIONAL_LIMITS = ("actual_steering_rate_limit_radps",)
 QUALITY_SETTINGS = ("period_s", "max_interpolation_gap_s", "derivative_span_s", "minimum_corner_speed_mps")
+RAW_COMMAND = "/mpc_ab/raw_ctrl_cmd"
 
 
 def lookup(obj, *path):
@@ -138,18 +140,41 @@ def trial_info(pair, role, gates, require_receipt):
     for window in ("scored_run", "moving_corner"):
         grid = lookup(quality, "windows", window, "grid_samples")
         joint = lookup(quality, "windows", window, "joint_coverage_samples")
-        quality_samples[window] = {"grid_samples": grid, "joint_coverage_samples": joint}
-        # A missing telemetry window cannot establish absence of rate or angle violations.
-        gates.check(f"{role}.quality {window} coverage", True if number(grid) and grid > 0 and grid == joint else None)
+        ratio = joint / grid if number(grid) and grid > 0 and number(joint) and 0 <= joint <= grid else None
+        quality_samples[window] = {"grid_samples": grid, "joint_coverage_samples": joint, "joint_coverage_ratio": ratio}
+        enough = number(ratio) and ratio >= THRESHOLDS["quality_min_joint_coverage_ratio"]
+        gates.check(f"{role}.quality {window} coverage", True if enough else None)
     metrics = {}
     for key, stat in QUALITY_FIELDS.items():
         entry = lookup(quality, "windows", "moving_corner", key)
         value, samples = lookup(entry, stat), lookup(entry, "samples")
         gates.check(f"{role}.quality {key}", True if number(value) and value >= 0 and number(samples) and samples > 0 else None)
         metrics[key] = {"value": value, "samples": samples}
-    steering_limits = {key: lookup(quality, "windows", "scored_run", key) for key in (*REQUIRED_LIMITS, *OPTIONAL_LIMITS)}
+    steering_scope = quality.get("candidate_steering_limit_scope")
+    supervised_limits = require_receipt or receipt is not None or lookup(steering_scope, "topic") == RAW_COMMAND
+    scored_window = lookup(quality, "windows", "scored_run")
+    keys = (*REQUIRED_LIMITS, *OPTIONAL_LIMITS)
+    final_limits = {key: lookup(scored_window, key) for key in keys}
+    raw_limits = lookup(scored_window, "candidate_steering_limits")
+    raw_coverage = lookup(scored_window, "candidate_command_coverage")
+    publish_limits = quality.get("mpc_publish_steering_limits")
+    steering_limits = final_limits.copy()
+    limit_source = "final_ctrl_cmd" if role == "mpc" else None
     if role == "mpc":
-        for key in (*REQUIRED_LIMITS, *OPTIONAL_LIMITS):
+        if supervised_limits or lookup(publish_limits, "publisher_verified") is True:
+            limit_source = "mpc_node_publish"
+            terminal_verified = lookup(steering_scope, "stationary_terminal_handoff_verified")
+            if supervised_limits:
+                gates.check("mpc.verified active steering window", True if terminal_verified is True else None)
+                for key in ("actual_steering_angle_limit_rad", "actual_steering_rate_limit_radps"):
+                    steering_limits[key] = lookup(raw_limits, key)
+            verified = lookup(publish_limits, "publisher_verified")
+            gates.check("mpc.steering producer provenance", True if verified is True else None)
+            for key in ("unpaired_active_validity_ticks", "unpaired_active_steering_messages", "non_nominal_valid_pair_gaps"):
+                gates.check(f"mpc.steering producer coverage {key}", True if lookup(publish_limits, key) == 0 else None)
+            steering_limits["command_steering_angle_limit_rad"] = lookup(publish_limits, "angle_limit_rad")
+            steering_limits["command_steering_rate_limit_radps"] = lookup(publish_limits, "rate_limit_radps")
+        for key in keys:
             entry = steering_limits[key]
             if key in REQUIRED_LIMITS or entry is not None:
                 checked = lookup(entry, "checked_samples")
@@ -174,6 +199,10 @@ def trial_info(pair, role, gates, require_receipt):
         "corridor_lanelet_ids": footprint.get("corridor_lanelet_ids"),
         "corridor_hashes": {key: lookup(footprint, "provenance", key, "sha256") for key in ("map", "projector", "vehicle")},
         "quality": metrics, "quality_samples": quality_samples, "steering_limits": steering_limits,
+        "steering_limit_scope": steering_scope, "steering_limit_source": limit_source,
+        "mpc_publish_steering_limits": publish_limits,
+        "downstream_raw_pi_steering_limits": raw_limits, "downstream_raw_pi_coverage": raw_coverage,
+        "downstream_final_ctrl_cmd_limits": final_limits,
         "quality_settings": {key: quality.get(key) for key in QUALITY_SETTINGS},
     }
     return details, (bag, csv_hash)

@@ -314,19 +314,21 @@ def execute(args, repo, manifest, points, launch, launch_args):
                         raise RuntimeError(f"owned subprocess {process.pid} died with exit {process.returncode}")
                 graph.assert_owners(armed=True)
 
-            state["status"] = "DRIVING"
-            write_state(output, state)
-            # Start with no trajectory so the controller cannot accumulate unsent
-            # steering history while the gate holds its initialization brake.
-            gate.arm()
+            # Keep the trajectory unpublished until both controllers and the bag
+            # subscribe. This also prevents unsent steering history before arm.
             reference = start_process(stack, output, "reference", [
                 sys.executable, str(script), "publish", "--bundle", str(args.bundle),
-                "--master-uri", args.master_uri,
+                "--master-uri", args.master_uri, "--await-subscribers", "3",
             ])
             wait_ready("frozen reference", 8, reference, lambda: (
                 graph.snapshot()[0].get("/planning/trajectory") == [REFERENCE]
                 and rospy.get_param(f"{REFERENCE}/reference_sha256", "") == manifest["reference_sha256"]
+                and rospy.get_param(f"{REFERENCE}/ready", False)
             ))
+            state["status"] = "DRIVING"
+            write_state(output, state)
+            gate.arm()
+            rospy.set_param(f"{REFERENCE}/release", True)
             state["drive"] = monitor.drive(args.timeout_s, process_check)
         except TrialFailure as exc:
             state["drive"] = exc.to_dict()
