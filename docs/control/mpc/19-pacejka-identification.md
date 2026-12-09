@@ -89,6 +89,8 @@ MATLAB 운동 정규화를 포함한 세 번째 적합에서 보류 B32의 0.5�
 
 원본·포장 사진은 `new_high_speed_support/high_speed_commissioning/native_collect/`, 분할·MATLAB 계수·그래프는 같은 경로의 `registered_refit/frozen_common_highway_20261210/`에 있다. `registered_highway_force.png`는 축별 힘 곡선과 보류 파형을, `registered_highway_motion.png`는 차체 예측과 슬립 범위를 보여준다.
 
+새 포장 고속 계측의 조향 구간에서 903프레임을 분리했다. 8회의 485프레임에 네 바퀴 상세 화면이 있었고, 그중 475프레임은 네 바퀴 모두 `Fy` 정수와 소수 한 자리 슬립이 native Ego의 반올림 값과 일치했다. 일치한 시각을 포함한 화면 CSV에는 `Fx`, `Fz`, 휠 RPM, 스트로크 및 구동·제동·반력 토크를 함께 남겼다. 화면 전용 필드는 OCR 점수와 원본 프레임을 보존했으며, native 패킷과의 숫자 일치 판정은 공통으로 수신되는 `Fy`와 슬립에 적용했다. 전체 15회의 native 파일은 화면 설정과 관계없이 보관했다. 프레임과 품질 수치는 `native_collect/dense_wheel_ocr/summary.json`에 있다.
+
 ## 재현과 적용
 
 1. `fit_pacejka.py --source-fit … --output-dir … --prepare-only`로 해시가 확인된 주행에서 `samples.csv`와 분할을 내보낸다. `--holdout-run ID EGO_CSV YAW_CSV`로 새 보류 주행을 추가한다.
