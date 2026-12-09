@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <vector>
 
 namespace mpc_lateral_controller
@@ -17,6 +18,25 @@ std::vector<ReferencePoint> straight_reference(double speed = 8.0)
     path.push_back({0.5 * i, 0.0, 0.0, speed});
   }
   return path;
+}
+
+Settings synthetic_lut_settings()
+{
+  Settings settings;
+  settings.model = "dynamic_lut";
+  settings.mass_kg = 1900.0;
+  settings.lf_m = 1.7;
+  settings.lr_m = 1.3;
+  settings.iz_kgm2 = 3000.0;
+  settings.cf_nprad = 65000.0;
+  settings.cr_nprad = 80000.0;
+  settings.tire_lut_min_speed_mps = 5.0;
+  settings.tire_lut_max_speed_mps = 15.0;
+  settings.steer_tau_s = 0.02;
+  settings.steer_delay_s = 0.03;
+  settings.front_tire_lut = {{-0.2, -0.07, 0.0, 0.07, 0.2}, {-7000, -4750, 0, 4750, 7000}};
+  settings.rear_tire_lut = {{-0.2, -0.07, 0.0, 0.07, 0.2}, {-7500, -5600, 0, 5600, 7500}};
+  return settings;
 }
 
 TEST(MpcCore, UsesTheCorrectSteeringSignAndInitialRateLimit)
@@ -94,6 +114,74 @@ TEST(MpcCore, RejectsAnExpiredBudgetAndNonfiniteState)
   EXPECT_FALSE(controller.step(path, state, 0.02, 0.0).valid);
   state.yaw = std::numeric_limits<double>::quiet_NaN();
   EXPECT_FALSE(controller.step(path, state, 0.02, 0.06).valid);
+}
+
+TEST(MpcCore, LutRequiresExplicitCalibratedSpeedAndRestoringSignedCurves)
+{
+  auto settings = synthetic_lut_settings();
+  settings.tire_lut_max_speed_mps = 0.0;
+  EXPECT_THROW(Controller{settings}, std::invalid_argument);
+
+  settings = synthetic_lut_settings();
+  settings.front_tire_lut.slip_rad[1] = settings.front_tire_lut.slip_rad[0];
+  EXPECT_THROW(Controller{settings}, std::invalid_argument);
+
+  settings = synthetic_lut_settings();
+  settings.rear_tire_lut.force_n = {7500, 5600, 0, -5600, -7500};
+  EXPECT_THROW(Controller{settings}, std::invalid_argument);
+}
+
+TEST(MpcCore, UsesNonlinearLutWithActuatorAndLeavesLowSpeedToKinematic)
+{
+  Settings settings = synthetic_lut_settings();
+  Controller controller(settings);
+  VehicleState state{5.0, 0.15, 0.01, 8.0, 0.0, 0.0};
+  double previous = 0.0;
+  for (int tick = 0; tick < 5; ++tick) {
+    const auto output = controller.step(straight_reference(), state, 0.02, 0.06);
+    ASSERT_TRUE(output.valid) << output.failure_reason;
+    EXPECT_EQ(output.active_model, "dynamic_lut");
+    EXPECT_LT(output.steering_rad, 0.0);
+    EXPECT_LE(std::abs(output.steering_rad - previous), 0.02 * settings.max_steer_rate_radps);
+    previous = output.steering_rad;
+    state.x += state.vx * 0.02;
+  }
+
+  controller.reset();
+  state.vx = 2.0;
+  const auto slow = controller.step(straight_reference(2.0), state, 0.02, 0.06);
+  ASSERT_TRUE(slow.valid) << slow.failure_reason;
+  EXPECT_EQ(slow.active_model, "kinematic");
+}
+
+TEST(MpcCore, LutRejectsUnsupportedSpeedSlipAndFutureCommand)
+{
+  auto settings = synthetic_lut_settings();
+  Controller controller(settings);
+  VehicleState state{5.0, 0.0, 0.0, 16.0, 0.0, 0.0};
+  auto output = controller.step(straight_reference(16.0), state, 0.02, 0.06);
+  EXPECT_FALSE(output.valid);
+  EXPECT_EQ(output.failure_reason, "tire_lut_speed_outside_support");
+
+  state.vx = 8.0;
+  state.vy = 4.0;
+  state.vy_valid = false;
+  output = controller.step(straight_reference(), state, 0.02, 0.06);
+  EXPECT_FALSE(output.valid);
+  EXPECT_EQ(output.failure_reason, "tire_lut_state_unavailable");
+
+  state.vy_valid = true;
+  output = controller.step(straight_reference(), state, 0.02, 0.06);
+  EXPECT_FALSE(output.valid);
+  EXPECT_EQ(output.failure_reason, "tire_lut_nominal_outside_support");
+
+  settings.front_tire_lut = {{-0.004, 0.0, 0.004}, {-260.0, 0.0, 260.0}};
+  Controller narrow(settings);
+  state.y = 0.8;
+  state.vy = 0.0;
+  output = narrow.step(straight_reference(), state, 0.02, 0.06);
+  EXPECT_FALSE(output.valid);
+  EXPECT_EQ(output.failure_reason, "tire_lut_solution_outside_support");
 }
 
 TEST(MpcCore, ReducesStraightLineOffsetInAClosedLoopKinematicPlant)

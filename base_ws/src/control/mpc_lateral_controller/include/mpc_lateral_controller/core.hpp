@@ -27,6 +27,12 @@ struct VehicleState
   bool vy_valid{true};
 };
 
+struct TireForceCurve
+{
+  std::vector<double> slip_rad;
+  std::vector<double> force_n;
+};
+
 struct Settings
 {
   std::string model{"kinematic"};
@@ -49,6 +55,11 @@ struct Settings
   double cf_nprad{0.0};
   double cr_nprad{0.0};
   double dynamic_min_speed_mps{5.0};
+
+  TireForceCurve front_tire_lut;
+  TireForceCurve rear_tire_lut;
+  double tire_lut_min_speed_mps{0.0};
+  double tire_lut_max_speed_mps{0.0};
 
   double weight_lateral{3.0};
   double weight_heading{2.0};

@@ -153,6 +153,14 @@ private:
     param("mpc/fine_steering_steps", settings_.fine_steering_steps);
     param("mpc/tail_block_steps", settings_.tail_block_steps);
     param("mpc/dynamic_min_speed_mps", settings_.dynamic_min_speed_mps);
+    if (settings_.model == "dynamic_lut") {
+      param("tire_lut/min_speed_mps", settings_.tire_lut_min_speed_mps);
+      param("tire_lut/max_speed_mps", settings_.tire_lut_max_speed_mps);
+      param("tire_lut/front/slip_rad", settings_.front_tire_lut.slip_rad);
+      param("tire_lut/front/force_n", settings_.front_tire_lut.force_n);
+      param("tire_lut/rear/slip_rad", settings_.rear_tire_lut.slip_rad);
+      param("tire_lut/rear/force_n", settings_.rear_tire_lut.force_n);
+    }
     param("mpc/weight_lateral", settings_.weight_lateral);
     param("mpc/weight_heading", settings_.weight_heading);
     param("mpc/weight_steer", settings_.weight_steer);
@@ -363,7 +371,7 @@ private:
         trajectory_received_ = ros::SteadyTime{};
         trajectory_not_before_ = message->header.stamp;
       } else if (
-        settings_.model == "dynamic" && dt >= kVyMinUpdateIntervalS && dt <= vy_max_interval_s_)
+        settings_.model != "kinematic" && dt >= kVyMinUpdateIntervalS && dt <= vy_max_interval_s_)
       {
         updateVy(next, message->header.stamp, dt);
         if ((received - state_received_).toSec() <= vy_max_interval_s_) {
@@ -379,7 +387,7 @@ private:
 
     next.vy = filtered_vy_;
     next.vy_valid = vy_consistent_samples_ >= vy_min_consistent_samples_;
-    if (settings_.model == "dynamic") {
+    if (settings_.model != "kinematic") {
       if (yaw_rate_filter_tau_s_ > 0.0 && yaw_rate_update_s > 0.0) {
         const double alpha = -std::expm1(-yaw_rate_update_s / yaw_rate_filter_tau_s_);
         filtered_yaw_rate_ += alpha * (next.yaw_rate - filtered_yaw_rate_);

@@ -27,10 +27,12 @@
 | [조향 응답과 동역학 초기 식별](11-calibration-evidence.md) | 정차 네 바퀴 하중, 조향 지연, 유효 동역학 계수 및 분리 기록 예측 결과 |
 | [K-City 실제 MORAI 주행](12-morai-results.md) | B의 초기 실패를 복구한 조건, PP와 MPC의 실측 폐루프 및 후보 선정 근거 |
 | [MORAI 바퀴 텔레메트리 확보](13-morai-telemetry-export.md) | 실제 UDP·gRPC 필드, 공식 동역학 CSV, 화면 프레임 추출 |
+| [140 km/h 계측과 비선형 LUT 평가 계획](14-high-speed-lut-evaluation-plan.md) | MORAI 후보 맵, 종횡 통합용 원본, 선형·비선형 모델과 추종 비교 |
+| [실제 계측과 비선형 후보 검증 상태](15-acquisition-and-lut-progress.md) | KIAPI와 140 km/h 실측, 요청 기동 원장, K-City 준비 경로와 LUT 한계 |
 
 ## 첫 평가에 사용할 구간과 데이터
 
 1. **최우선은 첫 좌회전과 코스 중반 좌회전**이다. 오늘 PP에서 코너 진입 헤딩 오차가 먼저 커졌고, 약 1.3–2.2초 뒤 바깥쪽 최대 횡오차가 나왔다. 약 27–42 km/h 조건이다. 약 35–36 km/h 우회전과 약 58–59 km/h 우회전을 방향·속도 비교군으로 둔다. [구간 정의와 좌표](07-pp-baseline-corners.md)
 2. **기존 bag에서 PP 기준선을 만들고, 전용 식별 주행으로 부족한 값을 채운다.** 현재 IONIQ 5의 물리 설정·수직하중·조향 응답을 확보한다. MORAI Linux 창은 입력 없이 캡처할 수 있었고, 네 바퀴 `Load`의 화면 값까지 확인했다. 이 빌드의 Fz 파일/토픽 출력 및 실제 차량 질량·CG 설정은 미확인이다. [데이터 파이프라인](06-data-pipeline.md)
 
-100 km/h 이상에서 과거에 크게 벗어난 위치를 오늘 주행은 약 56–62 km/h로 통과했다. 해당 속도를 재현하는 별도 시험은 범위를 정할 때 추가한다. [주행 평가와 합격선](04-driving-and-evaluation.md)
+100 km/h 이상에서 과거에 크게 벗어난 위치를 평가 주행은 약 56–62 km/h로 통과했다. 140 km/h까지의 식별 주행은 전용 직선·완만한 곡선에서 진행하고, 운영 평가에서는 K-City의 경로별 속도 범위를 검증한다. [고속 계측 계획](14-high-speed-lut-evaluation-plan.md) · [주행 평가와 합격선](04-driving-and-evaluation.md)

@@ -27,6 +27,9 @@ vehicle:
   steer_delay_s: 0.0
   # Required for dynamic mode in a calibrated configuration:
   # mass_kg, lf_m, lr_m, iz_kgm2, cf_nprad and cr_nprad.
+  # The opt-in dynamic_lut model also needs tire_lut/min_speed_mps and
+  # tire_lut/max_speed_mps plus matching slip_rad and force_n arrays for
+  # tire_lut/front and tire_lut/rear in a calibrated configuration.
 
 vy_estimator:
   time_constant_s: 0.1

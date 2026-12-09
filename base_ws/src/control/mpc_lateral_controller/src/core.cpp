@@ -10,6 +10,7 @@
 #include <cmath>
 #include <deque>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -81,16 +82,22 @@ void validateSettings(const Settings & s)
     throw std::invalid_argument("invalid MPC horizon, steering limits, weights or solver settings");
   }
 
-  if (s.model != "kinematic" && s.model != "dynamic") {
-    throw std::invalid_argument("MPC model must be kinematic or dynamic");
+  if (s.model != "kinematic" && s.model != "dynamic" && s.model != "dynamic_lut") {
+    throw std::invalid_argument("MPC model must be kinematic, dynamic or dynamic_lut");
   }
-  if (s.model == "dynamic" &&
+  if (s.model != "kinematic" &&
     (!positive(s.mass_kg) || !positive(s.lf_m) || !positive(s.lr_m) ||
     !positive(s.iz_kgm2) || !positive(s.cf_nprad) || !positive(s.cr_nprad) ||
     !positive(s.dynamic_min_speed_mps) ||
     std::abs(s.lf_m + s.lr_m - s.wheelbase_m) > 0.02 * s.wheelbase_m))
   {
     throw std::invalid_argument("dynamic MPC requires measured mass, axle geometry, inertia and tire stiffness");
+  }
+  if (s.model == "dynamic_lut" &&
+    (!positive(s.tire_lut_min_speed_mps) || !positive(s.tire_lut_max_speed_mps) ||
+    s.tire_lut_max_speed_mps <= std::max(s.dynamic_min_speed_mps, s.tire_lut_min_speed_mps)))
+  {
+    throw std::invalid_argument("LUT MPC requires an explicit calibrated speed interval");
   }
 }
 
@@ -307,6 +314,205 @@ Model makeModel(
   return model;
 }
 
+struct ForceSample
+{
+  double force;
+  double slope;
+};
+
+class InterpolatedTireForce
+{
+public:
+  explicit InterpolatedTireForce(const TireForceCurve & samples)
+  : slip_(samples.slip_rad), force_(samples.force_n), slope_(slip_.size())
+  {
+    const std::size_t n = slip_.size();
+    if (n < 3 || force_.size() != n || !(slip_.front() < 0.0 && slip_.back() > 0.0) ||
+      !std::all_of(force_.begin(), force_.end(), [](double value) {return std::isfinite(value);}))
+    {
+      throw std::invalid_argument("each axle LUT needs paired finite samples spanning zero slip");
+    }
+
+    std::vector<double> gap(n - 1), secant(n - 1);
+    for (std::size_t i = 0; i + 1 < n; ++i) {
+      gap[i] = slip_[i + 1] - slip_[i];
+      secant[i] = (force_[i + 1] - force_[i]) / gap[i];
+      if (!positive(gap[i]) || !std::isfinite(secant[i])) {
+        throw std::invalid_argument("LUT slip knots must be finite and strictly increasing");
+      }
+    }
+    slope_.front() = secant.front();
+    slope_.back() = secant.back();
+    for (std::size_t i = 1; i + 1 < n; ++i) {
+      const double before = secant[i - 1], after = secant[i];
+      if (before == 0.0 || after == 0.0 || std::signbit(before) != std::signbit(after)) {
+        continue;
+      }
+      const double w_before = 2.0 * gap[i] + gap[i - 1];
+      const double w_after = gap[i] + 2.0 * gap[i - 1];
+      slope_[i] = (w_before + w_after) / (w_before / before + w_after / after);
+      if (!std::isfinite(slope_[i])) {
+        throw std::invalid_argument("nonfinite LUT interpolation slope");
+      }
+    }
+    if (!positive(at(0.0)->slope)) {
+      throw std::invalid_argument("LUT requires a positive signed restoring force slope at zero slip");
+    }
+  }
+
+  std::optional<ForceSample> at(const double slip) const
+  {
+    if (!std::isfinite(slip) || slip < slip_.front() || slip > slip_.back()) {
+      return std::nullopt;
+    }
+    const auto upper = std::upper_bound(slip_.begin(), slip_.end(), slip);
+    const std::size_t i = std::min<std::size_t>(upper - slip_.begin() - 1, slip_.size() - 2);
+    const double width = slip_[i + 1] - slip_[i];
+    const double t = (slip - slip_[i]) / width;
+    const double change = force_[i + 1] - force_[i];
+    // Shape-preserving Hermite interpolation keeps the force and its first derivative
+    // continuous while preventing new force peaks between two measured knots.
+    const double c1 = width * slope_[i];
+    const double c2 = 3.0 * change - 2.0 * c1 - width * slope_[i + 1];
+    const double c3 = -2.0 * change + c1 + width * slope_[i + 1];
+    return ForceSample{
+      force_[i] + t * (c1 + t * (c2 + t * c3)),
+      (c1 + t * (2.0 * c2 + 3.0 * t * c3)) / width};
+  }
+
+private:
+  std::vector<double> slip_, force_, slope_;
+};
+
+struct LutStep
+{
+  ModelVector state;
+  ModelMatrix a;
+  ModelVector b;
+
+  LutStep offset(const LutStep & rate, const double dt) const
+  {
+    return {state + dt * rate.state, a + dt * rate.a, b + dt * rate.b};
+  }
+};
+
+class LutBicycle
+{
+public:
+  explicit LutBicycle(const Settings & settings)
+  : s_(settings), front_(s_.front_tire_lut), rear_(s_.rear_tire_lut)
+  {
+    constexpr double max_substep_s = 0.01;
+    const double count = std::ceil(s_.prediction_dt_s / max_substep_s);
+    if (count > 100.0) {
+      throw std::invalid_argument("LUT MPC step exceeds the supported integration horizon");
+    }
+    substeps_ = static_cast<int>(count);
+    substep_s_ = s_.prediction_dt_s / substeps_;
+    actuator_carry_.resize(2 * substeps_ + 1, 0.0);
+    if (s_.steer_tau_s > 0.0) {
+      for (std::size_t i = 0; i < actuator_carry_.size(); ++i) {
+        actuator_carry_[i] = std::exp(-0.5 * i * substep_s_ / s_.steer_tau_s);
+      }
+    }
+  }
+
+  // The control passed in is the same delay-weighted held command used by the linear models.
+  bool step(
+    const Preview & preview, const ModelVector & initial, const double control,
+    LutStep & result) const
+  {
+    const double dt = substep_s_;
+    const auto sample = [&](const LutStep & at, const int index, LutStep & rate) {
+      const double carry = actuator_carry_[index];
+      const double steering = carry * initial(kAppliedSteering) + (1.0 - carry) * control;
+      return derivative(preview, at, steering, carry, rate);
+    };
+    result = {initial, ModelMatrix::Identity(), ModelVector::Zero()};
+    for (int i = 0; i < substeps_; ++i) {
+      LutStep start, first_midpoint, second_midpoint, end;
+      if (!sample(result, 2 * i, start) ||
+        !sample(result.offset(start, dt / 2.0), 2 * i + 1, first_midpoint) ||
+        !sample(result.offset(first_midpoint, dt / 2.0), 2 * i + 1, second_midpoint) ||
+        !sample(result.offset(second_midpoint, dt), 2 * i + 2, end))
+      {
+        return false;
+      }
+      result = result.offset(start, dt / 6.0).offset(first_midpoint, dt / 3.0)
+        .offset(second_midpoint, dt / 3.0).offset(end, dt / 6.0);
+    }
+    // Verify the resulting state too: it is not generally the last RK4 sample.
+    LutStep end;
+    if (!sample(result, 2 * substeps_, end)) {
+      return false;
+    }
+    const double decay = actuator_carry_.back();
+    result.state(kAppliedSteering) =
+      decay * initial(kAppliedSteering) + (1.0 - decay) * control;
+    result.a(kAppliedSteering, kAppliedSteering) = decay;
+    result.b(kAppliedSteering) = 1.0 - decay;
+    return result.state.allFinite() && result.a.allFinite() && result.b.allFinite();
+  }
+
+private:
+  bool derivative(
+    const Preview & preview, const LutStep & at, const double steering, const double carry,
+    LutStep & rate) const
+  {
+    const double vx = preview.speed;
+    const double vy = at.state(kCgLateralVelocity);
+    const double r = at.state(kYawRate);
+    const double v_front = vy + s_.lf_m * r;
+    const double v_rear = vy - s_.lr_m * r;
+    const auto front = front_.at(steering - std::atan2(v_front, vx));
+    const auto rear = rear_.at(-std::atan2(v_rear, vx));
+    if (!front || !rear) {
+      return false;
+    }
+
+    const double cos_steer = std::cos(steering);
+    const double front_force = front->force * cos_steer;
+    const double front_vy = -front->slope * cos_steer * vx / (vx * vx + v_front * v_front);
+    const double rear_vy = -rear->slope * vx / (vx * vx + v_rear * v_rear);
+    const double front_r = s_.lf_m * front_vy;
+    const double rear_r = -s_.lr_m * rear_vy;
+    const double front_steer = front->slope * cos_steer - front->force * std::sin(steering);
+    const double path_rotation = -vx * preview.curvature * preview.curvature;
+
+    rate.state.setZero();
+    rate.state(kLateralError) = vx * at.state(kHeadingError) + vy - s_.lr_m * r;
+    rate.state(kHeadingError) = r - vx * preview.curvature + path_rotation * at.state(kLateralError);
+    rate.state(kCgLateralVelocity) = (front_force + rear->force) / s_.mass_kg - vx * r;
+    rate.state(kYawRate) = (s_.lf_m * front_force - s_.lr_m * rear->force) / s_.iz_kgm2;
+
+    ModelMatrix df = ModelMatrix::Zero();
+    df(kLateralError, kHeadingError) = vx;
+    df(kLateralError, kCgLateralVelocity) = 1.0;
+    df(kLateralError, kYawRate) = -s_.lr_m;
+    df(kHeadingError, kLateralError) = path_rotation;
+    df(kHeadingError, kYawRate) = 1.0;
+    df(kCgLateralVelocity, kCgLateralVelocity) = (front_vy + rear_vy) / s_.mass_kg;
+    df(kCgLateralVelocity, kYawRate) = (front_r + rear_r) / s_.mass_kg - vx;
+    df(kYawRate, kCgLateralVelocity) = (s_.lf_m * front_vy - s_.lr_m * rear_vy) / s_.iz_kgm2;
+    df(kYawRate, kYawRate) = (s_.lf_m * front_r - s_.lr_m * rear_r) / s_.iz_kgm2;
+    rate.a.noalias() = df * at.a;
+    rate.b.noalias() = df * at.b;
+    const double steering_vy = front_steer / s_.mass_kg;
+    const double steering_r = s_.lf_m * front_steer / s_.iz_kgm2;
+    rate.a(kCgLateralVelocity, kAppliedSteering) += carry * steering_vy;
+    rate.a(kYawRate, kAppliedSteering) += carry * steering_r;
+    rate.b(kCgLateralVelocity) += (1.0 - carry) * steering_vy;
+    rate.b(kYawRate) += (1.0 - carry) * steering_r;
+    return true;
+  }
+
+  const Settings & s_;
+  const InterpolatedTireForce front_, rear_;
+  int substeps_{0};
+  double substep_s_{0.0};
+  std::vector<double> actuator_carry_;
+};
+
 class QpWorkspace
 {
 public:
@@ -478,6 +684,9 @@ public:
     hessian_(moves_, moves_), linear_(moves_), delayed_weights_(moves_),
     warm_(moves_), prior_(s_.horizon_steps)
   {
+    if (s_.model == "dynamic_lut") {
+      lut_.emplace(s_);
+    }
     for (int step = 0; step < s_.horizon_steps; ++step) {
       if (step >= s_.fine_steering_steps) {
         first_steps_[step] = s_.fine_steering_steps +
@@ -553,13 +762,30 @@ public:
     result.lateral_error_m = projection.lateral_error;
 
     preparePreview(projection, state.vx);
-    const double threshold = s_.dynamic_min_speed_mps +
+    const double dynamic_min = lut_ ? std::max(s_.dynamic_min_speed_mps, s_.tire_lut_min_speed_mps) :
+      s_.dynamic_min_speed_mps;
+    const double threshold = dynamic_min +
       (dynamic_active_ ? 0.0 : kDynamicHysteresisMps);
-    const bool dynamic = s_.model == "dynamic" && projection.direction > 0 &&
+    if (lut_ && projection.direction > 0 &&
+      (state.vx > s_.tire_lut_max_speed_mps ||
+      std::any_of(preview_.begin(), preview_.end(),
+        [&](const Preview & value) {return value.speed > s_.tire_lut_max_speed_mps;})))
+    {
+      result.active_model = s_.model;
+      result.failure_reason = "tire_lut_speed_outside_support";
+      return end();
+    }
+    if (lut_ && projection.direction > 0 && state.vx >= threshold && !state.vy_valid) {
+      result.active_model = s_.model;
+      result.failure_reason = "tire_lut_state_unavailable";
+      return end();
+    }
+    const bool dynamic = s_.model != "kinematic" && projection.direction > 0 &&
       state.vy_valid && state.vx >= threshold &&
       std::all_of(preview_.begin(), preview_.end(),
-        [&](const Preview & value) {return value.speed >= s_.dynamic_min_speed_mps;});
-    result.active_model = dynamic ? "dynamic" : "kinematic";
+        [&](const Preview & value) {return value.speed >= dynamic_min;});
+    const bool use_lut = dynamic && lut_.has_value();
+    result.active_model = dynamic ? s_.model : "kinematic";
     const double target_station = projection.station + std::max(1.0, 0.5 * std::abs(state.vx));
     const Position target = path_.position(target_station);
     result.target_x = target.x();
@@ -577,11 +803,11 @@ public:
     }
     initial(kAppliedSteering) = applied_;
 
-    if (!buildCost(initial, projection.direction, dynamic)) {
-      result.failure_reason = "nonfinite_mpc_matrices";
+    prepareWarmStart(tick_dt, first_change, next_change, dynamic == dynamic_active_);
+    if (!buildCost(initial, projection.direction, dynamic, use_lut)) {
+      result.failure_reason = use_lut ? "tire_lut_nominal_outside_support" : "nonfinite_mpc_matrices";
       return end();
     }
-    prepareWarmStart(tick_dt, first_change, next_change, dynamic == dynamic_active_);
     const double remaining_budget = budget - elapsedSeconds(start);
     if (remaining_budget <= 0.0) {
       result.failure_reason = "assembly_deadline";
@@ -593,14 +819,19 @@ public:
     if (!solution) {
       return end();
     }
+    const double steering = std::clamp(
+      solution[0], std::max(-s_.max_steer_rad, previous_command_ - first_change),
+      std::min(s_.max_steer_rad, previous_command_ + first_change));
+    if (use_lut && !checkLutSolution(initial, solution, steering)) {
+      result.failure_reason = "tire_lut_solution_outside_support";
+      return end();
+    }
     if (elapsedSeconds(start) >= budget) {
       result.failure_reason = "solver_deadline";
       return end();
     }
 
-    result.steering_rad = std::clamp(
-      solution[0], std::max(-s_.max_steer_rad, previous_command_ - first_change),
-      std::min(s_.max_steer_rad, previous_command_ + first_change));
+    result.steering_rad = steering;
     for (int step = 0; step < s_.horizon_steps; ++step) {
       prior_[step] = solution[first_steps_[step]];
     }
@@ -714,35 +945,73 @@ private:
     return history_part / dt;
   }
 
-  bool buildCost(ModelVector base, const int direction, const bool dynamic)
+  // Re-roll the proposed sequence before publication. The QP linearization can
+  // otherwise predict a supported slip even when the nonlinear rollout leaves it.
+  bool checkLutSolution(ModelVector state, const c_float * solution, const double steering)
+  {
+    for (int k = 0; k < s_.horizon_steps; ++k) {
+      double control = delayedCommand(k) + delayed_weights_[0] * steering;
+      for (int move = 1; move < moves_; ++move) {
+        control += delayed_weights_[move] * solution[move];
+      }
+      LutStep next;
+      if (!lut_->step(preview_[k], state, control, next)) {
+        return false;
+      }
+      state = next.state;
+    }
+    return true;
+  }
+
+  LutStep discretizeLinear(const Model & model) const
   {
     const double dt = s_.prediction_dt_s;
+    // Bilinear discretization keeps the small-speed lateral tire mode stable.
+    const ModelMatrix left = ModelMatrix::Identity() - (0.5 * dt) * model.a;
+    const Eigen::PartialPivLU<ModelMatrix> lu(left);
+    LutStep output{
+      lu.solve(dt * model.bias), lu.solve(ModelMatrix::Identity() + (0.5 * dt) * model.a),
+      lu.solve(dt * model.b)};
+    if (s_.steer_tau_s > 0.0) {
+      // Exact actuator endpoint and average angle for a held input.
+      const double decay_complement = -std::expm1(-dt / s_.steer_tau_s);
+      const double carried_angle = s_.steer_tau_s / dt * decay_complement;
+      output.a.col(kAppliedSteering) += carried_angle * output.b;
+      output.a(kAppliedSteering, kAppliedSteering) = 1.0 - decay_complement;
+      output.b *= 1.0 - carried_angle;
+      output.b(kAppliedSteering) = decay_complement;
+    }
+    return output;
+  }
+
+  bool buildCost(ModelVector base, const int direction, const bool dynamic, const bool use_lut)
+  {
+    const double dt = s_.prediction_dt_s;
+    ModelVector nominal = base;
     sensitivity_.setZero();
     hessian_.setZero();
     linear_.setZero();
     for (int k = 0; k < s_.horizon_steps; ++k) {
       const Model model = makeModel(s_, preview_[k], direction, dynamic);
-      // Bilinear discretization keeps the small-speed lateral tire mode stable.
-      const ModelMatrix left = ModelMatrix::Identity() - (0.5 * dt) * model.a;
-      const Eigen::PartialPivLU<ModelMatrix> lu(left);
-      ModelMatrix discrete_a = lu.solve(ModelMatrix::Identity() + (0.5 * dt) * model.a);
-      ModelVector discrete_b = lu.solve(dt * model.b);
-      const ModelVector discrete_bias = lu.solve(dt * model.bias);
-      if (s_.steer_tau_s > 0.0) {
-        // Exact actuator endpoint and average angle for a held input. The vehicle
-        // dynamics use that average, avoiding a sign flip for a fast actuator.
-        const double decay_complement = -std::expm1(-dt / s_.steer_tau_s);
-        const double carried_angle = s_.steer_tau_s / dt * decay_complement;
-        discrete_a.col(kAppliedSteering) += carried_angle * discrete_b;
-        discrete_a(kAppliedSteering, kAppliedSteering) = 1.0 - decay_complement;
-        discrete_b *= 1.0 - carried_angle;
-        discrete_b(kAppliedSteering) = decay_complement;
-      }
       const double known_steering = delayedCommand(k);
+      LutStep discrete;
+      if (use_lut) {
+        const double anchor_steering = known_steering + delayed_weights_.dot(warm_);
+        if (!lut_->step(preview_[k], nominal, anchor_steering, discrete)) {
+          return false;
+        }
+        // Center the affine model at the nonlinear state and shifted command plan.
+        const ModelVector next_nominal = discrete.state;
+        discrete.state.noalias() -= discrete.a * nominal;
+        discrete.state -= discrete.b * anchor_steering;
+        nominal = next_nominal;
+      } else {
+        discrete = discretizeLinear(model);
+      }
 
-      base = (discrete_a * base + discrete_b * known_steering + discrete_bias).eval();
-      sensitivity_next_.noalias() = discrete_a * sensitivity_;
-      sensitivity_next_.noalias() += discrete_b * delayed_weights_.transpose();
+      base = (discrete.a * base + discrete.b * known_steering + discrete.state).eval();
+      sensitivity_next_.noalias() = discrete.a * sensitivity_;
+      sensitivity_next_.noalias() += discrete.b * delayed_weights_.transpose();
       sensitivity_.swap(sensitivity_next_);
 
       const double terminal = (k == s_.horizon_steps - 1) ? s_.weight_terminal : 1.0;
@@ -805,6 +1074,7 @@ private:
   }
 
   Settings s_;
+  std::optional<LutBicycle> lut_;
   ReferencePath path_;
   std::vector<int> first_steps_;
   std::vector<Preview> preview_;

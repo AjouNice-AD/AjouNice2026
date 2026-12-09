@@ -8,6 +8,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -170,7 +171,14 @@ def controller_wrapper(path, launch, arguments, use_smooth=False):
 
 def scenario_paths(bundle, manifest, scenario_dir):
     names = [Path(manifest[field]).name for field in ("scenario_file", "network_file")]
-    if not names[0].startswith("mpc_ab_") or names[1] != f"{Path(names[0]).stem}_MN.json":
+    route = str(manifest["corner"])
+    route_scenario = (
+        re.fullmatch(r"k[cr][0-9][a-z0-9]*", route)
+        and names[0] == f"mpc_{route}_{manifest['reference_sha256'][:10]}.json"
+        and re.fullmatch(r"mpc_k[cr][0-9][a-z0-9]*_[a-f0-9]{10}\.json", names[0])
+    )
+    if (not (names[0].startswith("mpc_ab_") or route_scenario)
+            or names[1] != f"{Path(names[0]).stem}_MN.json"):
         raise ValueError("expected a frozen MPC scenario and matching sidecar")
     paths = (scenario_dir / names[0], scenario_dir / "EgoNetwork" / names[1])
     for path, field in zip(paths, ("scenario_sha256", "network_sha256")):
@@ -446,7 +454,7 @@ def main():
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--master-uri", required=True)
     parser.add_argument("--scenario-dir", type=Path, help="MORAI map folder containing the staged bundle")
-    parser.add_argument("--model", required=True, choices=("pp", "kinematic", "dynamic"))
+    parser.add_argument("--model", required=True, choices=("pp", "kinematic", "dynamic", "dynamic_lut"))
     parser.add_argument("--mpc-config", type=Path)
     parser.add_argument("--smooth-launch", type=Path,
                         help="isolated localization launch started after reset for the production Smooth input")
@@ -465,6 +473,8 @@ def main():
     args.bundle = args.bundle.resolve()
     args.output = args.output.resolve()
     args.mpc_config = args.mpc_config.resolve() if args.mpc_config else None
+    if args.model == "dynamic_lut" and (args.mpc_config is None or not args.mpc_config.is_file()):
+        parser.error("dynamic_lut requires an explicit calibrated --mpc-config")
     if args.smooth_launch:
         args.smooth_launch = args.smooth_launch.resolve()
         if not args.smooth_launch.is_file():
