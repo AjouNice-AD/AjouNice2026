@@ -266,6 +266,8 @@ def compare_trials(bundle, info, outputs):
                                      min_coverage=0.8, max_speed_mismatch_kph=2.0,
                                      min_corner_samples=20, timing=True, timing_topic=TIMING_TOPIC)
     base = load_trial(outputs["pp"] / "scored")
+    nominal = {model: read_json(output / "coverage.json")["nominal_receipts_pass"] is True
+               for model, output in outputs.items()}
     reports = {}
     for model, output in outputs.items():
         if model == "pp":
@@ -280,6 +282,8 @@ def compare_trials(bundle, info, outputs):
             metrics.pop("outside_m")
             metrics.pop("outside_fraction")
         result["candidate_model"] = model
+        result["nominal_pass_by_model"] = {"pp": nominal["pp"], model: nominal[model]}
+        result["nominal_pair_pass"] = result["eligible"] and nominal["pp"] and nominal[model]
         reports[model] = result
     return reports
 

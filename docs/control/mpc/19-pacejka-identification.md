@@ -59,6 +59,8 @@ B32의 31–32 km/h 보류 PP 주행에서 실제 앞축 슬립은 최고 +10.63
 
 후륜 힘은 같은 슬립에서도 증가 구간과 감소 구간에 따라 달랐다. 각 속도의 학습 run만 사용해 Pacejka 힘에 1차 지연을 넣자 보류 후륜 힘 RMS가 각각 1,195→212 N, 1,307→208 N, 1,203→206 N으로 줄었다. 그 힘을 현 관성으로 차체에 반영한 예측에서는 약 0.41초부터 관측 슬립 범위를 벗어났고, 헤딩 RMS가 약 3.50°·5.73°·3.75°로 커졌다. 힘 모델의 지연은 추가 식별에 쓰고, 현재 제어기의 속도 범위는 유지한다. 110·140 km/h 직진 구간에서 native 방위와 XY 진행 방향의 차이는 최대 약 0.0013°였고 두 고속 비교 모두 K-City 방위 보정 없이 채점했다. 분할, 비교, 좌표 검산 원본은 `artifacts/evaluation/mpc_pacejka_20261210/new_high_speed_support/`에 있다.
 
+고속 9회에서 네 바퀴 횡력 합과 실제 횡가속도의 상관은 0.998–0.999였다. 현재 CG에서 두 차축 힘을 요 모멘트로 환산하면 0.2초 단위 실제 yaw 변화와 부호가 맞는 비율은 66–71%였다. Ego·Competition yaw rate를 같은 시각에 비교한 오차는 0.014–0.020°/s였다. 140 km/h 두 반복의 화면 16프레임에서 네 바퀴 횡력 정수와 슬립 표시가 UDP 값의 반올림과 모두 일치했다. 해당 프레임의 종방향 힘과 조향을 함께 반영해도 요 모멘트 잔차는 약 4.15–4.27 kN·m RMS였다. 측정한 축 힘에서 차체 요 응답까지의 관계를 다른 주파수의 보류 주행으로 재검증한다. 현 값은 `new_high_speed_support/YAW_MOMENT_AUDIT.md`와 `new_high_speed_support/wheel_ui_waveform/WHEEL_UI_TIMING.md`에 있다.
+
 ## 재현과 적용
 
 1. `fit_pacejka.py --source-fit … --output-dir … --prepare-only`로 해시가 확인된 주행에서 `samples.csv`와 분할을 내보낸다. `--holdout-run ID EGO_CSV YAW_CSV`로 새 보류 주행을 추가한다.

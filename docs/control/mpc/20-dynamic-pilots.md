@@ -80,4 +80,19 @@ Smooth 측위·플래닝·종방향 PI를 유지하고 선형 MPC 가중치 6, y
 
 부분 주행의 원본은 `artifacts/evaluation/mpc_fullstack_r6_005_supervisor_20261210/active_005_4hvagzxa/`, 공통 단면 그래프와 채점 결과는 `artifacts/evaluation/mpc_fullstack_005_schedule_score_20261210/comparison_acnj27yw/`에 있다.
 
+## 별도 K-City 도로의 20·35 km/h 추종
+
+`kr082-20`과 `kr076-35`는 앞선 41 km/h 차로 변경과 겹치지 않는다. 두 경로의 시작·종료를 포함해 23곳에서 포장 위 Park를 사진과 native Ego로 확인했다. 각 경로에서 PP와 두 MPC가 충돌 없이 목표에 도달해 Park했다. 아래 횡오차 RMS는 경로별 공통 0.25 m station과 실제 속도가 맞는 구간의 값이다.
+
+| 경로와 주행 설정 | PP / 선형 / Pacejka 횡오차 RMS | PP / 선형 / Pacejka 외곽 초과 표본 |
+| --- | ---: | ---: |
+| `kr082-20`, 공통 825점 | 4.01 / 10.12 / 6.93 cm | 26 / 222 / 159 |
+| `kr076-35`, 공통 788점 | 1.80 / 3.77 / 2.61 cm | 0 / 0 / 0 |
+
+`kr082-20`에서는 두 후보 모두 키네마틱 모델로 주행했다. 마지막 차선 외에도 두 MPC의 차체가 중간 코너 `200328+`에서 지정 차선의 경계를 넘었다. 동일 경로에서 선형 설정의 조향 변화 가중치만 2.5→0.03으로 줄인 반복은 횡오차 RMS **2.20 cm**, 외곽 초과 0건, 최소 앞쪽 여유 약 **1.7 cm**였다. 실제 조향 변화율 p95는 12.86→17.12°/s, 횡 jerk p95는 2.82→3.14 m/s³로 올라 PP 대비 10% 기준은 미달했다. 저속 가중치의 추종·조향 변화율을 함께 재평가한다.
+
+`kr076-35`에서는 이동 중 선형 665/1,425틱, Pacejka 662/1,424틱에서 각 다이나믹 모델이 동작했다. 34.3–35.1 km/h의 공통 404점만 보면 PP·선형·Pacejka 횡오차 RMS는 각각 0.97·0.94·0.76 cm였다. 3.6–20 km/h의 공통 145점은 3.62·6.90·5.34 cm였다. 가장 큰 헤딩과 횡오차는 두 MPC 모두 13–20 km/h에서 발생했다. 네 도로 방향에서 실제 약 35 km/h에 도달했으며, 0.5 m 표본 그리드의 엄격한 35.000 km/h 이상 판정은 0개였다. 두 후보의 20 ms 초과와 유효 출력 누락은 0회였다.
+
+정차 영상과 원본은 `artifacts/evaluation/mpc_kcity_paved_readiness_20261210/`, 공통 station과 각 차체 경계 비교 결과는 `artifacts/evaluation/mpc_kcity_20_35_observed_audit_20261210/`에 있다.
+
 원본·설정·점수는 `artifacts/evaluation/mpc_r12_native_trials_20261210/`와 `artifacts/evaluation/mpc_pacejka_native_replay_20261210/live_resolution/`에 있다. [비선형 계측·적합](19-pacejka-identification.md)
