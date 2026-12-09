@@ -21,6 +21,7 @@
 | [데이터 수집과 처리](06-data-pipeline.md) | 실제 토픽과 필드, ROS·화면 수집, 시간·좌표 정렬, 품질 판정과 실험 데이터 분할 |
 | [PP 기준 주행과 개선 목표 구간](07-pp-baseline-corners.md) | 12월 9일 5회 기록과 과거 고정 경로의 최대 횡·헤딩 오차, 코너 바깥 편차, 선정한 평가 구간 |
 | [솔버 비교와 학생 라이선스](08-solver-benchmark-and-licenses.md) | Formula Student 사용 사례, 50 Hz 병목·horizon 조정, ProxQP·HPIPM 전환 기준 |
+| [구현 빌드와 기록 재생](09-offline-benchmark.md) | 독립 설치, shadow 검증, 예측 단계별 시간을 재현하는 방법 |
 
 ## 첫 평가에 사용할 구간과 데이터
 

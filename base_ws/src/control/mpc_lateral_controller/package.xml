@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>mpc_lateral_controller</name>
+  <version>0.1.0</version>
+  <description>ROS1 lateral model predictive controller for the AjouNice trajectory interface.</description>
+  <maintainer email="ajounice@example.com">AjouNice2026</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+  <build_depend>eigen</build_depend>
+  <depend>autoware_planning_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>osqp</depend>
+  <depend>roscpp</depend>
+  <depend>std_msgs</depend>
+  <exec_depend>rosbag</exec_depend>
+  <exec_depend>roslaunch</exec_depend>
+  <exec_depend>rospy</exec_depend>
+  <exec_depend>trajectory_follower</exec_depend>
+  <test_depend>gtest</test_depend>
+</package>

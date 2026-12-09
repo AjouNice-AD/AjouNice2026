@@ -1,0 +1,570 @@
+#include "mpc_lateral_controller/core.hpp"
+
+#include <autoware_planning_msgs/Trajectory.h>
+#include <geometry_msgs/PoseStamped.h>
+#include <nav_msgs/Odometry.h>
+#include <ros/ros.h>
+#include <std_msgs/Bool.h>
+#include <std_msgs/Float64.h>
+#include <std_msgs/Float64MultiArray.h>
+#include <std_msgs/String.h>
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace mpc_lateral_controller
+{
+namespace
+{
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kMilliseconds = 1000.0;
+
+std::string normalizedFrame(const std::string & frame)
+{
+  const auto first = frame.find_first_not_of('/');
+  return first == std::string::npos ? std::string{} : frame.substr(first);
+}
+
+bool validPose(const geometry_msgs::Pose & pose, double & yaw)
+{
+  const auto & p = pose.position;
+  const auto & q = pose.orientation;
+  const double norm_squared = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+  if (
+    !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
+    !std::isfinite(norm_squared) || norm_squared < 1e-12)
+  {
+    return false;
+  }
+  yaw = std::atan2(
+    2.0 * (q.w * q.z + q.x * q.y), norm_squared - 2.0 * (q.y * q.y + q.z * q.z));
+  return std::isfinite(yaw);
+}
+
+bool freshSource(
+  const ros::Time & now, const ros::Time & stamp, double timeout_s, double future_tolerance_s)
+{
+  if (now.isZero() || stamp.isZero()) {
+    return false;
+  }
+  const double age = (now - stamp).toSec();
+  return age <= timeout_s && age >= -future_tolerance_s;
+}
+
+bool positive(double value)
+{
+  return std::isfinite(value) && value > 0.0;
+}
+}  // namespace
+
+class MpcLateralNode
+{
+public:
+  MpcLateralNode() : private_nh_("~")
+  {
+    readParameters();
+    controller_ = std::make_unique<Controller>(settings_);
+
+    ros::NodeHandle & output = shadow_ ? private_nh_ : nh_;
+    steer_pub_ = output.advertise<std_msgs::Float64>(
+      shadow_ ? "shadow/steering" : steering_topic_, 1);
+    valid_pub_ = output.advertise<std_msgs::Bool>(
+      shadow_ ? "shadow/controller_valid" : valid_topic_, 1);
+    failure_pub_ = output.advertise<std_msgs::String>(
+      shadow_ ? "shadow/failure_reason" : failure_topic_, 1);
+    target_pub_ = output.advertise<geometry_msgs::PoseStamped>(
+      shadow_ ? "shadow/target_point" : target_topic_, 1);
+    timing_message_.data.resize(12);
+    timing_pub_ = private_nh_.advertise<std_msgs::Float64MultiArray>("debug/timing", 10);
+    status_pub_ = private_nh_.advertise<std_msgs::String>("debug/solver_status", 10);
+    model_pub_ = private_nh_.advertise<std_msgs::String>("debug/active_model", 10);
+    lateral_error_pub_ = private_nh_.advertise<std_msgs::Float64>("debug/lateral_error", 10);
+    heading_error_pub_ = private_nh_.advertise<std_msgs::Float64>("debug/heading_error", 10);
+    estimated_vy_pub_ = private_nh_.advertise<std_msgs::Float64>("debug/estimated_vy", 10);
+    estimated_vy_valid_pub_ = private_nh_.advertise<std_msgs::Bool>("debug/estimated_vy_valid", 10);
+
+    trajectory_sub_ = nh_.subscribe(
+      trajectory_topic_, 1, &MpcLateralNode::trajectoryCallback, this,
+      ros::TransportHints().tcpNoDelay());
+    state_sub_ = nh_.subscribe(
+      state_topic_, 4, &MpcLateralNode::stateCallback, this,
+      ros::TransportHints().tcpNoDelay());
+    timer_ = nh_.createSteadyTimer(
+      ros::WallDuration(settings_.control_dt_s), &MpcLateralNode::tick, this);
+
+    ROS_INFO_STREAM(
+      "MPC lateral " << (shadow_ ? "shadow" : "control") << " model=" << settings_.model
+        << " rate_hz=" << rate_hz_ << " horizon=" << settings_.horizon_steps
+        << " x " << settings_.prediction_dt_s << "s"
+        << " trajectory=" << trajectory_topic_ << " state=" << state_topic_
+        << " steering=" << steer_pub_.getTopic());
+  }
+
+private:
+  template<typename T>
+  void param(const char * key, T & value)
+  {
+    private_nh_.param(key, value, value);
+  }
+
+  void readParameters()
+  {
+    param("shadow", shadow_);
+    param("topics/trajectory", trajectory_topic_);
+    param("topics/kinematic_state", state_topic_);
+    param("topics/state_child_frame", state_child_frame_);
+    param("topics/steering_cmd", steering_topic_);
+    param("topics/controller_valid", valid_topic_);
+    param("topics/failure_reason", failure_topic_);
+    param("topics/target_point", target_topic_);
+
+    param("control_rate_hz", rate_hz_);
+    param("solver_budget_ms", solver_budget_ms_);
+    param("publish_reserve_ms", publish_reserve_ms_);
+    param("kinematic_velocity_scale_to_mps", velocity_scale_);
+    param("safety/trajectory_timeout_s", trajectory_timeout_s_);
+    param("safety/state_timeout_s", state_timeout_s_);
+    param("safety/trajectory_source_timeout_s", trajectory_source_timeout_s_);
+    param("safety/state_source_timeout_s", state_source_timeout_s_);
+    param("safety/future_stamp_tolerance_s", future_stamp_tolerance_s_);
+    param("safety/min_points", min_points_);
+    param("safety/pose_jump/distance_m", pose_jump_distance_m_);
+    param("safety/pose_jump/motion_tolerance_m", pose_jump_motion_tolerance_m_);
+    param("safety/pose_jump/max_acceleration_mps2", pose_jump_max_acceleration_mps2_);
+    param("safety/pose_jump/brake_duration_s", pose_jump_hold_s_);
+
+    param("vy_estimator/time_constant_s", vy_filter_tau_s_);
+    param("vy_estimator/max_interval_s", vy_max_interval_s_);
+    param("vy_estimator/max_abs_mps", vy_max_abs_mps_);
+    param("vy_estimator/min_consistent_samples", vy_min_consistent_samples_);
+
+    param("mpc/model", settings_.model);
+    param("mpc/horizon_steps", settings_.horizon_steps);
+    param("mpc/prediction_dt_s", settings_.prediction_dt_s);
+    param("mpc/fine_steering_steps", settings_.fine_steering_steps);
+    param("mpc/tail_block_steps", settings_.tail_block_steps);
+    param("mpc/dynamic_min_speed_mps", settings_.dynamic_min_speed_mps);
+    param("mpc/weight_lateral", settings_.weight_lateral);
+    param("mpc/weight_heading", settings_.weight_heading);
+    param("mpc/weight_steer", settings_.weight_steer);
+    param("mpc/weight_steer_rate", settings_.weight_steer_rate);
+    param("mpc/weight_terminal", settings_.weight_terminal);
+    param("mpc/solver_eps_abs", settings_.solver_eps_abs);
+    param("mpc/solver_eps_rel", settings_.solver_eps_rel);
+    param("mpc/solver_max_iter", settings_.solver_max_iter);
+
+    param("vehicle/wheelbase_m", settings_.wheelbase_m);
+    if (!private_nh_.getParam("vehicle/max_steer_rad", settings_.max_steer_rad)) {
+      double max_steer_deg = settings_.max_steer_rad * 180.0 / kPi;
+      param("vehicle/max_wheel_angle_deg", max_steer_deg);
+      settings_.max_steer_rad = max_steer_deg * kPi / 180.0;
+    }
+    param("vehicle/max_steer_rate_radps", settings_.max_steer_rate_radps);
+    param("vehicle/steer_tau_s", settings_.steer_tau_s);
+    param("vehicle/steer_delay_s", settings_.steer_delay_s);
+    param("vehicle/mass_kg", settings_.mass_kg);
+    param("vehicle/lf_m", settings_.lf_m);
+    param("vehicle/lr_m", settings_.lr_m);
+    param("vehicle/iz_kgm2", settings_.iz_kgm2);
+    param("vehicle/cf_nprad", settings_.cf_nprad);
+    param("vehicle/cr_nprad", settings_.cr_nprad);
+
+    state_child_frame_ = normalizedFrame(state_child_frame_);
+    if (
+      !positive(rate_hz_) || !positive(solver_budget_ms_) || !positive(publish_reserve_ms_) ||
+      solver_budget_ms_ + publish_reserve_ms_ >= kMilliseconds / rate_hz_ ||
+      !positive(velocity_scale_) || !positive(trajectory_timeout_s_) ||
+      !positive(state_timeout_s_) || !positive(trajectory_source_timeout_s_) ||
+      !positive(state_source_timeout_s_) || !std::isfinite(future_stamp_tolerance_s_) ||
+      future_stamp_tolerance_s_ < 0.0 || min_points_ < 3 || state_child_frame_.empty() ||
+      !positive(pose_jump_distance_m_) || !positive(pose_jump_hold_s_) ||
+      !positive(pose_jump_motion_tolerance_m_) || !positive(pose_jump_max_acceleration_mps2_) ||
+      !positive(vy_filter_tau_s_) || !positive(vy_max_interval_s_) ||
+      !positive(vy_max_abs_mps_) || vy_min_consistent_samples_ < 2)
+    {
+      throw std::invalid_argument("invalid MPC ROS timing, freshness, or state-estimation parameters");
+    }
+    settings_.control_dt_s = 1.0 / rate_hz_;
+  }
+
+  void observeRosTime(const ros::Time & now)
+  {
+    if (!last_ros_time_.isZero() && now < last_ros_time_) {
+      // Both inputs must be reacquired when simulation returns to an earlier stamp.
+      trajectory_.clear();
+      trajectory_received_ = ros::SteadyTime{};
+      state_received_ = ros::SteadyTime{};
+      trajectory_stamp_ = ros::Time{};
+      trajectory_not_before_ = ros::Time{};
+      state_stamp_ = ros::Time{};
+      relocation_hold_until_ = ros::SteadyTime{};
+      resetVy();
+      resetController();
+    }
+    last_ros_time_ = now;
+  }
+
+  void trajectoryCallback(const autoware_planning_msgs::Trajectory::ConstPtr & message)
+  {
+    const ros::SteadyTime received = ros::SteadyTime::now();
+    const ros::Time now = ros::Time::now();
+    observeRosTime(now);
+    const std::string frame = normalizedFrame(message->header.frame_id);
+    if (
+      !freshSource(now, message->header.stamp, trajectory_source_timeout_s_, future_stamp_tolerance_s_) ||
+      message->header.stamp < trajectory_stamp_ || message->header.stamp < trajectory_not_before_)
+    {
+      return;
+    }
+
+    if (frame.empty() || message->points.size() < static_cast<std::size_t>(min_points_)) {
+      trajectory_.clear();
+      return;
+    }
+    // Reuse storage as planners refresh the trajectory at a lower rate than the control timer.
+    trajectory_.clear();
+    trajectory_.reserve(message->points.size());
+    for (const auto & point : message->points) {
+      double yaw = 0.0;
+      if (!validPose(point.pose, yaw) || !std::isfinite(point.longitudinal_velocity_mps)) {
+        trajectory_.clear();
+        return;
+      }
+      trajectory_.push_back(
+        {point.pose.position.x, point.pose.position.y, yaw, point.longitudinal_velocity_mps});
+    }
+
+    if (!trajectory_frame_.empty() && frame != trajectory_frame_) {
+      resetController();
+    }
+    trajectory_frame_ = frame;
+    trajectory_stamp_ = message->header.stamp;
+    trajectory_received_ = received;
+  }
+
+  void resetVy()
+  {
+    vy_consistent_samples_ = 0;
+    filtered_vy_ = 0.0;
+  }
+
+  bool isPoseJump(const VehicleState & next, double dt) const
+  {
+    const double travel_m = std::hypot(next.x - state_.x, next.y - state_.y);
+    const double speed_mps = std::max(std::abs(state_.vx), std::abs(next.vx));
+    const double expected_distance_m = pose_jump_motion_tolerance_m_ +
+      speed_mps * dt + 0.5 * pose_jump_max_acceleration_mps2_ * dt * dt;
+    return travel_m >= pose_jump_distance_m_ && travel_m > expected_distance_m;
+  }
+
+  void estimateVy(const VehicleState & next, double dt)
+  {
+    // Project the causal displacement onto the rear-axle body frame at the interval midpoint.
+    // Reject inconsistent odometry and localization corrections before using dynamic MPC.
+    const double heading_change = std::remainder(next.yaw - state_.yaw, 2.0 * kPi);
+    const double mid_yaw = state_.yaw + 0.5 * heading_change;
+    const double dx = next.x - state_.x;
+    const double dy = next.y - state_.y;
+    const double vx = (std::cos(mid_yaw) * dx + std::sin(mid_yaw) * dy) / dt;
+    const double vy = (-std::sin(mid_yaw) * dx + std::cos(mid_yaw) * dy) / dt;
+    const double mean_vx = 0.5 * (state_.vx + next.vx);
+    const double mean_yaw_rate = 0.5 * (state_.yaw_rate + next.yaw_rate);
+    if (
+      !std::isfinite(vx) || !std::isfinite(vy) || std::abs(vy) > vy_max_abs_mps_ ||
+      std::abs(vx - mean_vx) > 1.5 + 0.25 * std::abs(mean_vx) ||
+      std::abs(heading_change / dt - mean_yaw_rate) > 0.75 ||
+      std::abs(mean_vx) < 0.5)
+    {
+      resetVy();
+      return;
+    }
+    const double alpha = -std::expm1(-dt / vy_filter_tau_s_);
+    filtered_vy_ = vy_consistent_samples_ == 0 ? vy : filtered_vy_ + alpha * (vy - filtered_vy_);
+    if (vy_consistent_samples_ < vy_min_consistent_samples_) {
+      ++vy_consistent_samples_;
+    }
+  }
+
+  void stateCallback(const nav_msgs::Odometry::ConstPtr & message)
+  {
+    const ros::SteadyTime received = ros::SteadyTime::now();
+    const ros::Time now = ros::Time::now();
+    observeRosTime(now);
+    if (
+      !freshSource(now, message->header.stamp, state_source_timeout_s_, future_stamp_tolerance_s_) ||
+      message->header.stamp <= state_stamp_)
+    {
+      return;
+    }
+
+    VehicleState next;
+    const std::string frame = normalizedFrame(message->header.frame_id);
+    next.x = message->pose.pose.position.x;
+    next.y = message->pose.pose.position.y;
+    next.vx = message->twist.twist.linear.x * velocity_scale_;
+    next.yaw_rate = message->twist.twist.angular.z;
+    next.vy_valid = false;
+    if (
+      frame.empty() || normalizedFrame(message->child_frame_id) != state_child_frame_ ||
+      !validPose(message->pose.pose, next.yaw) || !std::isfinite(next.vx) ||
+      !std::isfinite(next.yaw_rate))
+    {
+      state_received_ = ros::SteadyTime{};
+      resetVy();
+      return;
+    }
+
+    if (!state_received_.isZero() && frame == state_frame_) {
+      const double dt = (message->header.stamp - state_stamp_).toSec();
+      if (isPoseJump(next, dt)) {
+        resetVy();
+        resetController();
+        relocation_hold_until_ = received + ros::WallDuration(pose_jump_hold_s_);
+        // A trajectory retained by the planner before the jump must not guide recovery.
+        trajectory_.clear();
+        trajectory_received_ = ros::SteadyTime{};
+        trajectory_not_before_ = message->header.stamp;
+      } else if (settings_.model == "dynamic" && dt >= 0.003 && dt <= vy_max_interval_s_) {
+        estimateVy(next, dt);
+      } else {
+        resetVy();
+      }
+    } else {
+      resetVy();
+      resetController();
+    }
+
+    next.vy = filtered_vy_;
+    next.vy_valid = vy_consistent_samples_ >= vy_min_consistent_samples_;
+    state_ = next;
+    state_frame_ = frame;
+    state_received_ = received;
+    state_stamp_ = message->header.stamp;
+  }
+
+  void resetController()
+  {
+    if (controller_has_history_) {
+      controller_->reset();
+      controller_has_history_ = false;
+    }
+    last_step_start_ = ros::SteadyTime{};
+  }
+
+  void publishCommand(const Result & result)
+  {
+    std_msgs::Float64 steering;
+    steering.data = result.valid ? result.steering_rad : 0.0;
+    std_msgs::Bool validity;
+    validity.data = result.valid;
+    std_msgs::String failure;
+    failure.data = result.failure_reason;
+
+    // Deassert validity before the stop command. Assert only after sending the new steering.
+    if (!result.valid) {
+      valid_pub_.publish(validity);
+    }
+    steer_pub_.publish(steering);
+    if (result.valid) {
+      valid_pub_.publish(validity);
+    }
+    failure_pub_.publish(failure);
+  }
+
+  void publishDiagnostics(
+    const Result & result, const ros::Time & now, double release_lateness_ms,
+    double compute_ms, double release_to_command_ms, bool deadline_miss,
+    double state_age_ms, double trajectory_age_ms)
+  {
+    if (result.valid) {
+      geometry_msgs::PoseStamped target;
+      target.header.frame_id = trajectory_frame_;
+      target.header.stamp = now;
+      target.pose.position.x = result.target_x;
+      target.pose.position.y = result.target_y;
+      target.pose.orientation.z = std::sin(0.5 * result.target_yaw);
+      target.pose.orientation.w = std::cos(0.5 * result.target_yaw);
+      target_pub_.publish(target);
+    }
+
+    // Replay tooling consumes these stable positions. New timing fields are appended.
+    timing_message_.data = {
+      release_lateness_ms, compute_ms, release_to_command_ms, result.solver_ms,
+      static_cast<double>(result.iterations), result.valid ? 1.0 : 0.0,
+      deadline_miss ? 1.0 : 0.0, state_age_ms, trajectory_age_ms, result.update_ms,
+      result.total_ms, static_cast<double>(result.control_variables)};
+    timing_pub_.publish(timing_message_);
+
+    std_msgs::String text;
+    text.data = result.solver_status;
+    status_pub_.publish(text);
+    text.data = result.active_model;
+    model_pub_.publish(text);
+
+    std_msgs::Float64 sample;
+    sample.data = result.lateral_error_m;
+    lateral_error_pub_.publish(sample);
+    sample.data = result.heading_error_rad;
+    heading_error_pub_.publish(sample);
+    sample.data = state_.vy;
+    estimated_vy_pub_.publish(sample);
+    std_msgs::Bool vy_valid;
+    vy_valid.data = state_.vy_valid && state_age_ms >= 0.0 && state_age_ms <= kMilliseconds * vy_max_interval_s_;
+    estimated_vy_valid_pub_.publish(vy_valid);
+  }
+
+  void tick(const ros::SteadyTimerEvent & event)
+  {
+    const ros::SteadyTime start = ros::SteadyTime::now();
+    const ros::SteadyTime deadline = event.current_expected + ros::WallDuration(settings_.control_dt_s);
+    const ros::Time now = ros::Time::now();
+    observeRosTime(now);
+    const double state_age_s = state_received_.isZero() ? -1.0 : (start - state_received_).toSec();
+    const double trajectory_age_s =
+      trajectory_received_.isZero() ? -1.0 : (start - trajectory_received_).toSec();
+
+    Result result;
+    if (
+      state_age_s < 0.0 || state_age_s > state_timeout_s_ ||
+      !freshSource(now, state_stamp_, state_source_timeout_s_, future_stamp_tolerance_s_))
+    {
+      result.failure_reason = "stale or unavailable odometry";
+    } else if (start < relocation_hold_until_) {
+      result.failure_reason = "holding for localization jump";
+    } else if (
+      trajectory_.empty() || trajectory_age_s < 0.0 || trajectory_age_s > trajectory_timeout_s_ ||
+      !freshSource(now, trajectory_stamp_, trajectory_source_timeout_s_, future_stamp_tolerance_s_))
+    {
+      result.failure_reason = "stale or unavailable trajectory";
+    } else if (trajectory_frame_ != state_frame_) {
+      result.failure_reason = "trajectory and odometry frame mismatch";
+    } else {
+      const double remaining_s =
+        (deadline - ros::SteadyTime::now()).toSec() - publish_reserve_ms_ / kMilliseconds;
+      const double budget_s = std::min(solver_budget_ms_ / kMilliseconds, remaining_s);
+      if (budget_s <= 0.0) {
+        result.failure_reason = "control deadline has no remaining solve budget";
+      } else {
+        double tick_dt_s = last_step_start_.isZero() ? settings_.control_dt_s :
+          (start - last_step_start_).toSec();
+        if (!positive(tick_dt_s) || tick_dt_s > 2.0 * settings_.control_dt_s) {
+          resetController();
+          tick_dt_s = settings_.control_dt_s;
+        }
+        VehicleState state = state_;
+        state.vy_valid = state.vy_valid && state_age_s <= vy_max_interval_s_;
+        last_step_start_ = start;
+        controller_has_history_ = true;
+        result = controller_->step(trajectory_, state, tick_dt_s, budget_s);
+      }
+    }
+
+    if (
+      result.valid &&
+      (deadline - ros::SteadyTime::now()).toSec() <= publish_reserve_ms_ / kMilliseconds)
+    {
+      result.valid = false;
+      result.failure_reason = "control deadline exceeded after solve";
+    }
+    if (result.valid && !std::isfinite(result.steering_rad)) {
+      result.valid = false;
+      result.failure_reason = "non-finite steering";
+    }
+    publishCommand(result);
+    const ros::SteadyTime sent = ros::SteadyTime::now();
+    if (!result.valid) {
+      resetController();
+      ROS_WARN_STREAM_THROTTLE(1.0, "MPC lateral invalid: " << result.failure_reason);
+    }
+
+    publishDiagnostics(
+      result, now, kMilliseconds * std::max(0.0, (start - event.current_expected).toSec()),
+      kMilliseconds * (sent - start).toSec(),
+      kMilliseconds * std::max(0.0, (sent - event.current_expected).toSec()),
+      sent > deadline, state_age_s < 0.0 ? -1.0 : kMilliseconds * state_age_s,
+      trajectory_age_s < 0.0 ? -1.0 : kMilliseconds * trajectory_age_s);
+  }
+
+  ros::NodeHandle nh_;
+  ros::NodeHandle private_nh_;
+  ros::Subscriber trajectory_sub_;
+  ros::Subscriber state_sub_;
+  ros::Publisher steer_pub_;
+  ros::Publisher valid_pub_;
+  ros::Publisher failure_pub_;
+  ros::Publisher target_pub_;
+  ros::Publisher timing_pub_;
+  std_msgs::Float64MultiArray timing_message_;
+  ros::Publisher status_pub_;
+  ros::Publisher model_pub_;
+  ros::Publisher lateral_error_pub_;
+  ros::Publisher heading_error_pub_;
+  ros::Publisher estimated_vy_pub_;
+  ros::Publisher estimated_vy_valid_pub_;
+  ros::SteadyTimer timer_;
+
+  Settings settings_;
+  std::unique_ptr<Controller> controller_;
+  bool controller_has_history_{false};
+  bool shadow_{true};
+  std::string trajectory_topic_{"/planning/trajectory"};
+  std::string state_topic_{"/localization/control_kinematic_state"};
+  std::string state_child_frame_{"base_link"};
+  std::string steering_topic_{"/control/command/steering"};
+  std::string valid_topic_{"/control/autoware/controller_valid"};
+  std::string failure_topic_{"/control/autoware/failure_reason"};
+  std::string target_topic_{"/control/autoware/target_point"};
+
+  double rate_hz_{50.0};
+  double solver_budget_ms_{8.0};
+  double publish_reserve_ms_{1.0};
+  double velocity_scale_{1.0};
+  double trajectory_timeout_s_{0.5};
+  double state_timeout_s_{0.5};
+  double trajectory_source_timeout_s_{0.5};
+  double state_source_timeout_s_{0.5};
+  double future_stamp_tolerance_s_{0.1};
+  int min_points_{3};
+  double pose_jump_distance_m_{7.0};
+  double pose_jump_motion_tolerance_m_{1.0};
+  double pose_jump_max_acceleration_mps2_{10.0};
+  double pose_jump_hold_s_{1.0};
+  double vy_filter_tau_s_{0.1};
+  double vy_max_interval_s_{0.12};
+  double vy_max_abs_mps_{4.0};
+  int vy_min_consistent_samples_{3};
+  int vy_consistent_samples_{0};
+  double filtered_vy_{0.0};
+
+  std::vector<ReferencePoint> trajectory_;
+  VehicleState state_;
+  std::string trajectory_frame_;
+  std::string state_frame_;
+  ros::Time trajectory_stamp_;
+  ros::Time trajectory_not_before_;
+  ros::Time state_stamp_;
+  ros::Time last_ros_time_;
+  ros::SteadyTime trajectory_received_;
+  ros::SteadyTime state_received_;
+  ros::SteadyTime relocation_hold_until_;
+  ros::SteadyTime last_step_start_;
+};
+}  // namespace mpc_lateral_controller
+
+int main(int argc, char ** argv)
+{
+  ros::init(argc, argv, "mpc_lateral_controller");
+  try {
+    mpc_lateral_controller::MpcLateralNode node;
+    // One queue serializes the input snapshots and solver state.
+    ros::spin();
+  } catch (const std::exception & error) {
+    ROS_FATAL_STREAM("MPC lateral initialization failed: " << error.what());
+    return 1;
+  }
+  return 0;
+}

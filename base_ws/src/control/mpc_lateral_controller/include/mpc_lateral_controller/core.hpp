@@ -1,0 +1,103 @@
+#ifndef MPC_LATERAL_CONTROLLER__CORE_HPP_
+#define MPC_LATERAL_CONTROLLER__CORE_HPP_
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace mpc_lateral_controller
+{
+
+struct ReferencePoint
+{
+  double x{0.0};
+  double y{0.0};
+  double yaw{0.0};
+  double velocity_mps{0.0};
+};
+
+struct VehicleState
+{
+  double x{0.0};
+  double y{0.0};
+  double yaw{0.0};
+  double vx{0.0};
+  double vy{0.0};  // Body-frame lateral velocity at the rear axle.
+  double yaw_rate{0.0};
+  bool vy_valid{true};
+};
+
+struct Settings
+{
+  std::string model{"kinematic"};
+  int horizon_steps{30};
+  int fine_steering_steps{0};
+  int tail_block_steps{1};
+  double prediction_dt_s{0.05};
+  double control_dt_s{0.02};
+  double wheelbase_m{3.0};
+  double max_steer_rad{0.6981317007977318};
+  double max_steer_rate_radps{3.141592653589793};
+  double steer_tau_s{0.0};
+  double steer_delay_s{0.0};
+
+  // Dynamic mode requires identified or explicitly configured physical parameters.
+  double mass_kg{0.0};
+  double lf_m{0.0};
+  double lr_m{0.0};
+  double iz_kgm2{0.0};
+  double cf_nprad{0.0};
+  double cr_nprad{0.0};
+  double dynamic_min_speed_mps{5.0};
+
+  double weight_lateral{3.0};
+  double weight_heading{2.0};
+  double weight_steer{0.10};
+  double weight_steer_rate{0.03};
+  double weight_terminal{2.0};
+  double solver_eps_abs{1e-5};
+  double solver_eps_rel{1e-5};
+  int solver_max_iter{300};
+};
+
+struct Result
+{
+  bool valid{false};
+  double steering_rad{0.0};
+  double target_x{0.0};
+  double target_y{0.0};
+  double target_yaw{0.0};
+  double lateral_error_m{0.0};
+  double heading_error_rad{0.0};
+  double solver_ms{0.0};
+  double update_ms{0.0};
+  double total_ms{0.0};
+  int iterations{0};
+  int control_variables{0};
+  std::string failure_reason;
+  std::string solver_status;
+  std::string active_model;
+};
+
+class Controller
+{
+public:
+  explicit Controller(const Settings & settings);
+  ~Controller();
+
+  Controller(const Controller &) = delete;
+  Controller & operator=(const Controller &) = delete;
+
+  Result step(
+    const std::vector<ReferencePoint> & reference, const VehicleState & state,
+    double tick_dt_s, double solve_budget_s);
+  void reset();
+
+private:
+  class Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace mpc_lateral_controller
+
+#endif  // MPC_LATERAL_CONTROLLER__CORE_HPP_

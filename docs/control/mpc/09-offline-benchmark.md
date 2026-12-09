@@ -1,0 +1,89 @@
+# MPC 오프라인 재생과 폐루프 확인
+
+기존 PP 주행의 `/planning/trajectory`와 `/localization/control_kinematic_state`만 뽑아 MPC shadow 입력으로 재생한다. 같은 구간에서 horizon 30/24의 계산 시간, 유효 출력, OSQP 상태를 비교할 수 있다. 저장된 상태는 PP가 만든 주행 결과이므로, 주행 성능 채택은 MPC 명령이 차량에 실제 반영되는 별도 MORAI 폐루프에서 판단한다. [평가 기준](04-driving-and-evaluation.md) · [PP 구간과 좌표](07-pp-baseline-corners.md)
+
+## 제어 노드만 독립 빌드
+
+새 worktree에서 기존 플래닝 실행물과 별도의 ROS 설치 공간을 만든다. 프로젝트에 포함된 OSQP를 설치하고, 계획 메시지와 MPC·종방향 PI 패키지의 종속성만 빌드한다.
+
+```bash
+cd /home/jihun/AjouNice2026_mpc
+mpc_root=$(git rev-parse --show-toplevel)
+mpc_build="$mpc_root/artifacts/mpc_build"
+
+git submodule update --init -- base_ws/src/morai/morai_msgs
+source /opt/ros/noetic/setup.bash
+python3 planning_ws/tools/prepare_osqp.py
+
+catkin_make_isolated --install --source "$mpc_root/planning_ws/src" \
+  --build "$mpc_build/planning_build" --devel "$mpc_build/planning_devel" \
+  --install-space "$mpc_build/planning_install" --only-pkg-with-deps autoware_planning_msgs \
+  --cmake-args -DCMAKE_BUILD_TYPE=Release -DPYTHON_EXECUTABLE=/usr/bin/python3 \
+  --make-args -j2
+source "$mpc_build/planning_install/setup.bash"
+
+catkin_make_isolated --install --source "$mpc_root/base_ws/src" \
+  --build "$mpc_build/base_build" --devel "$mpc_build/base_devel" \
+  --install-space "$mpc_build/base_install" --only-pkg-with-deps mpc_lateral_controller \
+  --cmake-args -DCMAKE_BUILD_TYPE=Release -DPYTHON_EXECUTABLE=/usr/bin/python3 \
+  -Dosqp_DIR="$mpc_root/planning_ws/external/install/lib/cmake/osqp" --make-args -j2
+source "$mpc_build/base_install/setup.bash"
+```
+
+C++ 회귀 검증은 `cmake --build "$mpc_build/base_build/mpc_lateral_controller" --target run_tests_mpc_lateral_controller`로 실행한다. OSQP 제공 위치와 실제 ROS 설치 경로를 확인한 뒤 재생한다.
+
+## 재생 명령
+
+1. MPC를 빌드한 독립 워크스페이스의 `setup.bash`를 source한다.
+2. 아래는 완주 기록 `wave_clean_05`의 A 구간을 30단계와 24단계로 비교하는 예시다. 스크립트가 매 후보에 전용 loopback ROS master를 시작하고 그 안에서만 `shadow:=true`로 노드를 실행한다. 기존 운영 ROS master와 Simulator에는 명령을 보내지 않는다.
+
+```bash
+cd /home/jihun/AjouNice2026_mpc
+mpc_run_root=/home/jihun/AjouNice2026/planner_logs/analysis/planning_simplify_runs
+mpc_bag=$(python3 - "$mpc_run_root" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+runs = list(root.glob("20261209*wave_clean_05/summary.json"))
+if len(runs) != 1:
+    raise SystemExit("select the verified wave_clean_05 summary explicitly")
+run = json.loads(runs[0].read_text())
+if run["reason"] != "SUCCESS":
+    raise SystemExit("selected bag is not the completed baseline")
+print(run["bag"])
+PY
+)
+mpc_output="artifacts/evaluation/mpc_shadow_A_$(date +%Y%m%d_%H%M%S)"
+rosrun mpc_lateral_controller replay_benchmark.py \
+  --bag "$mpc_bag" --output "$mpc_output" \
+  --horizon-steps 30 24 --prediction-dt 0.05 --start 36 --duration 9 --warmup 1
+```
+
+추가 bag은 `--bag`을 반복 지정한다. A–E의 아래 창은 `wave_clean_01,03,05`의 PP 분석 CSV 시각을 합친 범위에서 정했다. 재생 시작에 여유를 두고 데이터 수신·초기화에 쓰는 1초는 계측 구간에서 제외한다.
+
+| 구간 | 세 기록의 구간 시각 | 재생 설정 |
+| --- | --- | --- |
+| A 첫 좌회전 | 38.64–43.18초 | 시작 36초, 길이 9초 |
+| B 코스 중반 좌회전 | 149.62–154.52초 | 시작 147초, 길이 10초 |
+| C 중속 우회전 | 132.46–136.56초 | 시작 130초, 길이 9초 |
+| D 58 km/h 우회전 | 181.52–184.58초 | 시작 179초, 길이 9초 |
+| E 58 km/h 우회전 | 159.82–162.84초 | 시작 157초, 길이 8초 |
+
+기본 비교는 키네마틱이다. 다이나믹 시험에는 확인된 차량 `m, l_f, l_r, I_z, C_f, C_r`를 담은 YAML을 `--model dynamic --mpc-config <경로>`로 지정한다. 상태·조향 응답의 식별 조건과 유효 속도 범위를 기록한다. (C_f)와 (C_r)는 축별 합산 강성이다.
+
+## 읽어야 할 결과
+
+- 후보 디렉터리의 `case.json`에는 원본 bag 경로·파일 크기·수정 시각·메시지 수, horizon, 모델, 재생 범위가 있다. `loaded_controller_params.json`은 실제 노드의 ROS 파라미터다.
+- `timing.csv`는 ROS stamp와 monotonic 수신 시각, release lateness, tick compute, publish 지연, solver 시간과 상태 age를 남긴다. ROS clock 진행과 초기화 제외 조건을 통과한 행에 `measured=true`가 붙는다. 두 후보의 측정 건수와 유효/무효 명령 건수를 먼저 확인한다.
+- `summary.json`에서는 유효 명령 기준 release→publish p50/p95/p99/max, deadline 초과 건수, solver 시간과 반복 수, 유효 명령 빈도를 본다. 다른 debug 토픽의 solver 상태·모델·실패 사유는 각각 수신 집계이며 timing 행과 샘플 단위로 결합하지 않는다.
+- `replay_timing_screen`은 측정 중 deadline 초과가 없고 유효 명령의 p99가 15 ms 이하인가만 표시한다. 입력 유효성, 전 구간의 50 Hz 성능, 유효 명령 비율, MORAI 폐루프 기준은 별도로 본다.
+
+## 실제 MORAI 시험 연결
+
+동일한 고정 참조를 반복할 첫 시험은 `trajectory_batch_runner`의 실험용 `iteration_stack.trajectory_follower`에서 launch 패키지/파일/인자를 바꾸는 방식으로 준비할 수 있다. 기존 배치 기본값은 PP를 실행한다. 샘플 생성기의 trajectory 토픽, 두 follower의 state 토픽, validator가 기록하는 PP/MPC 진단을 먼저 일치시킨다. A–E에는 원본 좌표가 들어 있는 동일 참조와 MORAI 시작 pose를 쓴다. [배치 러너](../../../base_ws/src/control/trajectory_batch_runner/README.md) · [실험용 runtime 블록](../../../base_ws/src/control/trajectory_batch_runner/config/runtime/default.yaml)
+
+동일한 planning stack으로 전체 코스를 비교할 때 기존 planning scenario validator의 controller 실행 지점은 PP launch에 고정되어 있다. 전용 캠페인에서 controller launch를 선택하는 연결을 구현한 뒤, 시나리오·속도·초기조건과 기록 토픽을 고정한다. 이 시험에서는 한 Simulator 제어권과 최종 `/ctrl_cmd` 발행자 한 개를 확인한다. [현재 controller 실행 지점](../../../base_ws/src/planning_addons/planning_scenario_validator/src/planning_scenario_validator/runner.py#L737-L748)
+
+기존 `ego_network_competition_local.json` 경로는 UDP를 쓰므로 첫 폐루프는 같은 실시간 경로로 계측한다. 공식 Synchronous Mode는 ROS 프로토콜로 `WaitForTick`을 쓰는 별도 방식이며, 현재 profile의 lockstep 사용 가능 여부는 검증하지 않았다. [MORAI Synchronous Mode](https://help-morai-sim-en.scrollhelp.site/morai-sim-standard-en/synchronous-mode)
