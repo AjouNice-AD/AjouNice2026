@@ -153,7 +153,7 @@ def reference_geometry(lanelet_map, route, roads, vehicle, target_kph, core_road
     from shapely.prepared import prep
     from check_lane_footprint import footprint_vertices
 
-    coordinates, labels, polygons = [], [], []
+    coordinates, polygons, road_spans = [], [], []
     for key in route:
         row = roads[key]
         lane = lanelet_map.laneletLayer[row["lanelet_id"]]
@@ -167,20 +167,26 @@ def reference_geometry(lanelet_map, route, roads, vehicle, target_kph, core_road
         if not polygon.is_valid or polygon.area <= 0.0:
             raise ValueError(f"{key} has invalid lane geometry")
         polygons.append(polygon)
-        if coordinates and math.dist(coordinates[-1][:2], points[0][:2]) > 0.20:
-            raise ValueError(f"centerline join exceeds 0.20 m before {key}")
+        start_index = len(coordinates)
+        if coordinates:
+            join_distance = math.dist(coordinates[-1][:2], points[0][:2])
+            if join_distance > 0.20:
+                raise ValueError(f"centerline join exceeds 0.20 m before {key}")
+            if join_distance <= 0.001:
+                # The shared point ends the previous road and starts this road.
+                start_index -= 1
         for point in points:
             if not coordinates or math.dist(coordinates[-1][:2], point[:2]) > 0.001:
                 coordinates.append(point)
-                labels.append(key)
+        road_spans.append((start_index, len(coordinates) - 1))
 
     vertices = np.asarray(coordinates)
     raw_s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(vertices[:, :2], axis=0), axis=1))]
     start = vehicle["rear_extent_m"] + 0.4
     finish = raw_s[-1] - vehicle["forward_extent_m"] - 0.4
     if core_road_keys:
-        core_start = labels.index(core_road_keys[0])
-        core_end = len(labels) - 1 - list(reversed(labels)).index(core_road_keys[-1])
+        core_start = road_spans[route.index(core_road_keys[0])][0]
+        core_end = road_spans[::-1][route[::-1].index(core_road_keys[-1])][1]
         start = max(start, raw_s[core_start] - 12.0)
         finish = min(finish, raw_s[core_end] + 12.0)
     if finish - start < 4.0:
@@ -223,7 +229,8 @@ def reference_geometry(lanelet_map, route, roads, vehicle, target_kph, core_road
     poses = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(xyz[:, :2], axis=0), axis=1))]
     if np.any(np.diff(poses) <= 0.001):
         raise ValueError("reference has coincident rear-axle poses")
-    sample_labels = np.asarray(labels)[np.searchsorted(raw_s, sample_s, side="right") - 1]
+    road_starts = raw_s[[start_index for start_index, _ in road_spans]]
+    sample_labels = np.asarray(route)[np.searchsorted(road_starts, sample_s, side="right") - 1]
     limits = np.array([roads[key]["map_speed_limit_kph"] for key in sample_labels])
     curvature = np.abs(np.gradient(yaw, poses))
     speed = np.minimum(np.minimum(limits, target_kph) / 3.6, np.sqrt(2.0 / np.maximum(curvature, 1e-6)))

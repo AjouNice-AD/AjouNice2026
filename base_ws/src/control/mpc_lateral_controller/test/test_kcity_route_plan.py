@@ -3,6 +3,7 @@
 import csv
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 
@@ -11,7 +12,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from morai_ab import REFERENCE_FIELDS, read_json, sha256, write_json
-from plan_kcity_routes import actual_coverage, cover_following, edge_destination, make_plan
+from plan_kcity_routes import actual_coverage, cover_following, edge_destination, make_plan, reference_geometry
 from run_morai_trial import road_surface_receipt
 
 
@@ -87,6 +88,26 @@ class DirectedRoutePlanTest(unittest.TestCase):
         self.assertNotIn("4+", plan["planned_index"])
         self.assertEqual(plan["trips"][0]["authored_speed_eligibility"]["55"], [])
         self.assertEqual(plan["lane_change_candidates"][0]["geometry"], "requires_lane_change_reference")
+
+    def test_shared_centerline_endpoints_preserve_road_span_and_speed_limit(self):
+        def lane(start, end):
+            def points(y):
+                return [SimpleNamespace(x=x, y=y, z=0.0) for x in (start, end)]
+            return SimpleNamespace(centerline=points(0.0), leftBound=points(2.0), rightBound=points(-2.0))
+
+        lanelet_map = SimpleNamespace(laneletLayer={1: lane(0.0, 40.0), 2: lane(40.0, 90.0), 3: lane(90.0, 130.0)})
+        route = ["1+", "2+", "3+"]
+        roads = {key: road(key, length) for key, length in zip(route, (40.0, 50.0, 40.0))}
+        roads["2+"]["map_speed_limit_kph"] = 20.0
+        vehicle = {"forward_extent_m": 3.845, "rear_extent_m": 0.79, "width_m": 1.892}
+
+        reference, labels, _ = reference_geometry(lanelet_map, route, roads, vehicle, 35.0)
+        x = reference[:, 1]
+        np.testing.assert_array_equal(labels, np.where(x < 40.0, "1+", np.where(x < 90.0, "2+", "3+")))
+        self.assertAlmostEqual(np.max(reference[labels == "2+", 5]) * 3.6, 20.0)
+
+        trimmed, _, _ = reference_geometry(lanelet_map, route, roads, vehicle, 35.0, ["2+"])
+        np.testing.assert_allclose(trimmed[[0, -1], 1], [28.0, 102.0])
 
     def test_actual_receipt_counts_observed_speeds_and_requires_frozen_inputs(self):
         with TemporaryDirectory() as work:
