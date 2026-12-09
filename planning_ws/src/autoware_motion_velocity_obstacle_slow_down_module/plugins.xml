@@ -1,3 +1,0 @@
-<library path="libautoware_motion_velocity_obstacle_slow_down_module">
-  <class name="autoware::motion_velocity_planner::ObstacleSlowDownModule" type="autoware::motion_velocity_planner::ObstacleSlowDownModule" base_class_type="autoware::motion_velocity_planner::PluginModuleInterface"/>
-</library>

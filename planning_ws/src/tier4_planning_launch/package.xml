@@ -148,5 +148,4 @@
   <exec_depend>autoware_motion_velocity_boundary_departure_prevention_module</exec_depend>
   <exec_depend>autoware_behavior_velocity_detection_area_module</exec_depend>
   <exec_depend>autoware_behavior_path_avoidance_by_lane_change_module</exec_depend>
-  <exec_depend>autoware_motion_velocity_obstacle_slow_down_module</exec_depend>
 </package>

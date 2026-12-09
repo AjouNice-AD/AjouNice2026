@@ -76,3 +76,10 @@ ObstacleSlowDown·ObstacleStop의 포팅 당시 단독 launch와 테스트까지
 대회 launch의 노드·파라미터와 029의 실제 ROS 파라미터 네 건을 대조했다. 단독 `autoware_path_sampler`는 대회 노드 목록에 없으며 설치본 역의존성도 발견되지 않았다. 이름이 비슷한 BPP `SamplingPlanner` 매니저는 초기화되지만 현재 어느 BPP 슬롯에도 연결되지 않는다. 보관 bag 1,158개 가운데 BPP 매니저 토픽이 있는 네 건을 열어 계획 요인, 후보 경로, 참조 경로가 모두 비어 있음을 확인했다. 초기화와 디버그 출력은 관측되므로 다음 검증에서 매니저 미로드 시 BPP 출력과 소비처를 확인한다.
 
 먼저 독립 `ObstacleSlowDown`과 단독 `autoware_path_sampler`를 각각 검증하고, 이후 BPP `SamplingPlanner`를 검토한다. Validator Intersection/Rear Checker는 대회에서 클래스가 선택되지 않아도 공용 launch가 각 패키지의 YAML을 직접 읽고 후보 실행기가 두 클래스를 사용하는 만큼 별도 후보로 둔다. bag 조사 증거는 `planner_logs/analysis/planning_simplify_candidate_audit_20261209/`에 있다.
+
+
+### MVP `ObstacleSlowDown`
+
+독립 패키지, 범용 MVP 기본 목록, 단독 launch와 ROS1 설정을 제거했다. 대회 파라미터 차이는 사용하지 않던 SlowDown 설정 40개 제거다. 029는 2회 중 2회 통과했으며 마지막 두 주행에서 A→B, 결승선, 충돌 0건, 필수 토픽 및 FATAL 검사를 통과했다. 마지막 두 주행의 새 ROS 오류 유형은 0건이다. 전체 실행 경로와 실패는 `planner_logs/analysis/planning_simplify_wave_20261209/wave_slowdown.json`에 남겼다.
+- `20261209T041445_702732_wave_slowdown_01` PASS (SUCCESS)
+- `20261209T042035_612884_wave_slowdown_02` PASS (SUCCESS)

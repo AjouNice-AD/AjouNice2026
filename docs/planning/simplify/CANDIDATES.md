@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | MVP `ObstacleVelocityLimiter` | 채택 | v101에서 로드하지 않던 독립 패키지 44개 파일과 launch/manifest 참조를 제거했다. 전체 클린 빌드와 설치·Parking 검사 뒤 029 두 번 연속 완주를 확인했다. 충돌 1건과 기존 Validator 메시지도 [현재 상태](CURRENT.md)에 기록했다. |
 | MVP `ObstacleStop` | 채택 | 독립 패키지와 ROS1 런타임 참조를 제거했다. 전체 클린 빌드와 Parking launch 검증 후 029에서 A→B 및 결승선 2회 연속 통과를 확인했다. 실패 두 건은 [현재 상태](CURRENT.md#obstaclestop-삭제-검증)에 기록했다. |
-| MVP `ObstacleSlowDown` | 검증 대기 | 대회에서는 로드하지 않는다. 범용 MVP 기본 목록과 독립 SlowDown launch가 사용한다. 패키지와 해당 경로를 함께 검토한 뒤 클린 빌드와 029 연속 완주를 확인한다. |
+| MVP `ObstacleSlowDown` | 채택 | 독립 패키지, 범용 MVP 기본 목록, 단독 launch와 ROS1 설정을 제거했다. 대회 파라미터 차이는 사용하지 않던 SlowDown 설정 40개 제거다. 029를 2회 연속 완주했다. |
 | Validator Intersection/Rear Collision Checker | 보류 | v101은 두 클래스를 로드하지 않지만 공용 launch가 두 패키지의 YAML을 읽는다. 후보 launch와 별도 검사 경로도 확인해야 한다. |
 | 외부 요청 Lane Change | 보류 | v101 기본 로드 목록에 없다. 운영 스크립트 `update_competition_runtime.sh`의 재설치와 재설치 테스트가 패키지를 포함하고, RTC 식별자 및 별도 RViz 프로필에 참조가 남아 있다. 수동 요청 경로의 필요 여부와 제거 시나리오가 필요하다. |
 | BVP Template | 채택 | ROS1 소스에서 패키지 밖의 이름 참조는 `tier4_planning_launch/package.xml` 의존성 하나다. 전용 산출물 격리, 영향 패키지 빌드, 설치 감사와 대회 파라미터 일치 뒤 두 번 연속 완주했다. |
