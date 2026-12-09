@@ -17,7 +17,7 @@ K-City `200311+` S자의 55 km/h 목표 시험에 사용한 [Pacejka 설정](con
 
 `kc914`·`kc918`의 [18 km/h 가상 게이트 설정](config/ioniq5_linear_moose_18_trial.yaml)은 `dynamic`으로 실행했고, 주행 중 키네마틱 모드에서 좌우 게이트를 통과했다. [무스형 회피 평가](../../../../docs/control/mpc/15-acquisition-and-lut-progress.md#k-city-주행-범위)
 
-C36 급회전의 목표 32 km/h 시험에는 [C32 Pacejka 설정](config/ioniq5_pacejka_c32_trial.yaml)과 `morai_validation_odometry.launch`를 사용한다. 목표 32 km/h에서 순정 PI로 세 번 시험해 모두 성능 기준을 통과했다. 같은 경로의 34·36 km/h 시험은 헤딩 기준을 넘었다. [급회전 속도별 결과](../../../../docs/control/mpc/20-dynamic-pilots.md#c36-36-kmh-급회전)
+C36 급회전에는 [C32 Pacejka 설정](config/ioniq5_pacejka_c32_trial.yaml)과 [C34 선형 설정](config/ioniq5_linear_c34_trial.yaml)을 `morai_validation_odometry.launch` 및 순정 PI와 함께 사용했다. Pacejka는 목표 32 km/h에서 네 번, 선형은 목표 34 km/h에서 세 번 성능 기준을 통과했다. 두 설정의 마지막 주행은 현재 설치본에서 검증했다. [급회전 속도별 결과](../../../../docs/control/mpc/20-dynamic-pilots.md#c36-36-kmh-급회전)
 
 [B32 급회전](config/ioniq5_pacejka_b32_trial.yaml)과 [D58 완만한 고속 우회전](config/ioniq5_pacejka_d58_trial.yaml) 후보도 같은 검증 odometry와 순정 PI를 사용한다. B32의 `vy_estimator/use_cg_twist`는 native Ego에서 보존된 CG 횡속도를 쓰므로 검증용 `/localization/kinematic_state`에 연결한다. `pacejka/max_yaw_bias_radps2`는 native 요율을 사용해 예측을 제한적으로 보정한다. B32의 `pacejka/use_morai_wheel_feedback`은 요율과 원본 시각 차이가 15 ms 미만인 Ego 등가 전륜각을 잔차 계산에 사용한다. 두 수신 토픽은 기본값 `/competition/raw_twist`와 `/Ego_topic`에서 `pacejka/morai_gyro_topic` 및 `pacejka/morai_ego_topic`으로 선택할 수 있다. 기본 설정에서는 요 보정을 끄고 위치 차분 횡속도를 사용한다. [차륜각 채널 대조](../../../../docs/control/mpc/13-morai-telemetry-export.md) · [급회전 및 우회전 실측](../../../../docs/control/mpc/20-dynamic-pilots.md)
 
