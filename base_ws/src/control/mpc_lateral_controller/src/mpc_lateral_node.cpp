@@ -298,7 +298,7 @@ private:
     return travel_m >= pose_jump_distance_m_ && travel_m > expected_distance_m;
   }
 
-  void estimateVy(
+  bool estimateVy(
     const VehicleState & next, const VehicleState & previous, double baseline_s, double update_s)
   {
     // Project the causal displacement onto the rear-axle body frame at the interval midpoint.
@@ -317,19 +317,20 @@ private:
       std::abs(heading_change / baseline_s - mean_yaw_rate) > 0.75 ||
       std::abs(mean_vx) < 0.5)
     {
-      resetVy();
-      return;
+      return false;
     }
     const double alpha = -std::expm1(-update_s / vy_filter_tau_s_);
     filtered_vy_ = vy_consistent_samples_ == 0 ? vy : filtered_vy_ + alpha * (vy - filtered_vy_);
     if (vy_consistent_samples_ < vy_min_consistent_samples_) {
       ++vy_consistent_samples_;
     }
+    return true;
   }
 
   void updateVy(const VehicleState & next, const ros::Time & stamp, double update_s)
   {
-    // Use the nearest sufficiently old pose to smooth asynchronous UDP position increments.
+    // Try older causal poses when asynchronous UDP delivery distorts the nearest baseline.
+    bool tested_baseline = false;
     for (std::size_t offset = 1; offset <= vy_history_size_; ++offset) {
       const auto index = (vy_history_next_ + kVyHistoryCapacity - offset) % kVyHistoryCapacity;
       const auto & sample = vy_history_[index];
@@ -338,11 +339,17 @@ private:
         break;
       }
       if (baseline_s >= kVyMinBaselineS) {
-        estimateVy(next, sample.state, baseline_s, update_s);
-        return;
+        tested_baseline = true;
+        if (estimateVy(next, sample.state, baseline_s, update_s)) {
+          return;
+        }
       }
     }
-    resetVyFilter();
+    if (tested_baseline) {
+      resetVy();
+    } else {
+      resetVyFilter();
+    }
   }
 
   void stateCallback(const nav_msgs::Odometry::ConstPtr & message)
@@ -385,6 +392,12 @@ private:
         trajectory_.clear();
         trajectory_received_ = ros::SteadyTime{};
         trajectory_not_before_ = message->header.stamp;
+      } else if (
+        settings_.model != "kinematic" && dt < kVyMinUpdateIntervalS &&
+        (received - state_received_).toSec() <= vy_max_interval_s_)
+      {
+        // Keep the last accepted sample and its freshness on a closely spaced UDP burst.
+        return;
       } else if (
         settings_.model != "kinematic" && dt >= kVyMinUpdateIntervalS && dt <= vy_max_interval_s_)
       {
