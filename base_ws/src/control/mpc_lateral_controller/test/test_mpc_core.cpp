@@ -419,6 +419,29 @@ TEST(MpcCore, PacejkaYawBiasUsesFreshMeasurementsAndResetsAcrossGaps)
   EXPECT_DOUBLE_EQ(controller.step(path, state, 0.02, 0.06).pacejka_yaw_bias_radps2, 0.0);
 }
 
+TEST(MpcCore, PacejkaYawObserverUsesMeasuredWheelWhenAvailable)
+{
+  auto settings = synthetic_pacejka_settings();
+  settings.pacejka_max_yaw_bias_radps2 = 0.25;
+  Controller estimated(settings);
+  Controller measured(settings);
+  VehicleState state{5.0, 0.0, 0.0, 8.0, 0.0, 0.0};
+  const auto path = straight_reference();
+  Result latest;
+  for (int tick = 0; tick < 20; ++tick) {
+    state.motion_sample_time_s = 1.0 + 0.02 * tick;
+    auto wheel_state = state;
+    wheel_state.motion_sample_steering_rad = 0.02;
+    const auto base = estimated.step(path, state, 0.02, 0.06);
+    latest = measured.step(path, wheel_state, 0.02, 0.06);
+    ASSERT_TRUE(base.valid) << base.failure_reason;
+    ASSERT_TRUE(latest.valid) << latest.failure_reason;
+    EXPECT_NEAR(base.pacejka_yaw_bias_radps2, 0.0, 1e-10);
+    state.x += 0.16;
+  }
+  EXPECT_LT(latest.pacejka_yaw_bias_radps2, -0.01);
+}
+
 TEST(MpcCore, PacejkaBacktracksToASupportedSteeringSequence)
 {
   auto settings = synthetic_pacejka_settings();

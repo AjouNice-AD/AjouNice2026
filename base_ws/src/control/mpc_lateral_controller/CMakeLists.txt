@@ -2,12 +2,12 @@ cmake_minimum_required(VERSION 3.5)
 project(mpc_lateral_controller)
 
 find_package(catkin REQUIRED COMPONENTS
-  autoware_planning_msgs geometry_msgs nav_msgs roscpp std_msgs)
+  autoware_planning_msgs geometry_msgs morai_msgs nav_msgs roscpp std_msgs)
 find_package(Eigen3 REQUIRED)
 find_package(osqp REQUIRED CONFIG)
 
 catkin_package(CATKIN_DEPENDS
-  autoware_planning_msgs geometry_msgs nav_msgs roscpp std_msgs)
+  autoware_planning_msgs geometry_msgs morai_msgs nav_msgs roscpp std_msgs)
 
 add_library(mpc_lateral_core STATIC src/core.cpp)
 target_compile_features(mpc_lateral_core PUBLIC cxx_std_17)

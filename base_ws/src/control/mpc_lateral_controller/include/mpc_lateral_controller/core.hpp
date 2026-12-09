@@ -4,6 +4,7 @@
 #include "mpc_lateral_controller/pacejka.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,7 @@ struct VehicleState
   double motion_sample_time_s{0.0};
   double motion_sample_yaw_rate{0.0};
   double motion_sample_age_s{0.0};
+  std::optional<double> motion_sample_steering_rad{};
 };
 
 struct TireForceCurve

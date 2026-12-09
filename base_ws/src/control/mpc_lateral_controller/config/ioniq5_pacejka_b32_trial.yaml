@@ -32,7 +32,7 @@ mpc:
   fine_steering_steps: 0
   tail_block_steps: 1
   dynamic_min_speed_mps: 6.0
-  weight_lateral: 3.0
+  weight_lateral: 6.0
   weight_heading: 2
   weight_steer: 0.1
   weight_steer_rate: 6
@@ -78,4 +78,5 @@ pacejka:
     max_slip_rad: 0.017453292519943295
   recover_warm_start: true
   max_yaw_bias_radps2: 1.0
+  use_morai_wheel_feedback: true
 shadow: true

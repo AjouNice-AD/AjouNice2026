@@ -1058,7 +1058,8 @@ private:
       return;
     }
     const double cg_vy = state.vy + s_.lr_m * state.yaw_rate;
-    const auto steering = appliedAtAge(state.motion_sample_age_s);
+    const auto steering = state.motion_sample_steering_rad ?
+      state.motion_sample_steering_rad : appliedAtAge(state.motion_sample_age_s);
     const auto nominal = steering ?
       nonlinear_->nominalYawAcceleration(state.vx, cg_vy, yaw_rate, *steering) : std::nullopt;
     if (!nominal) {

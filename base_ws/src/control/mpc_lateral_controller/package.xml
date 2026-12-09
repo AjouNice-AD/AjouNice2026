@@ -10,6 +10,7 @@
   <build_depend>eigen</build_depend>
   <depend>autoware_planning_msgs</depend>
   <depend>geometry_msgs</depend>
+  <depend>morai_msgs</depend>
   <depend>nav_msgs</depend>
   <depend>osqp</depend>
   <depend>roscpp</depend>
