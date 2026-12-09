@@ -117,6 +117,19 @@ python3 "$MPC_AB" check-start --bundle "$MPC_BUNDLE" --master-uri "$ROS_MASTER_U
 
 ## 3. 기록 후 후보 하나만 실행
 
+반복 시험은 `run_morai_trial.py`를 우선 사용한다. 2절까지 준비하되 브리지는 **`enable_control:=false`**로 시작하고, 2절의 수동 ScenarioLoad는 생략한다. 실행기가 bag을 연 뒤 ScenarioLoad, 시작 자세 검사, 단일 제어기 기동, 고정 참조 발행을 수행한다. 먼저 아래 명령에서 `--execute-exclusive-morai`를 생략해 후보·bundle·출력 경로를 확인할 수 있다.
+
+```bash
+python3 "$AJOUNICE_ROOT/base_ws/src/control/mpc_lateral_controller/scripts/run_morai_trial.py" \
+  --repo-root "$AJOUNICE_ROOT" --bundle "$MPC_BUNDLE" --output "$MPC_TRIAL" \
+  --master-uri "$ROS_MASTER_URI" --scenario-dir "$MORAI_SCENARIOS" \
+  --model kinematic --horizon-steps 30 --execute-exclusive-morai
+```
+
+두 후보의 PI는 동일한 실험용 raw 명령 토픽을 쓰고, 실행기의 게이트가 신선한 명령을 `/ctrl_cmd`에 그대로 전달한다. 종료 시 게이트가 제동을 계속 전달하는 동안 정차 피드백을 기다린다. 이후 P 송신기로 바꾸어 기어를 확인하고 bag을 닫는다. 한 trial의 `trial.json`에는 시작·도착·정차 확인, 실제 실행물 SHA, bag의 마지막 제동 기록이 남는다. 시작점이 직전 정차 위치와 겹치면 GT 스트림으로 reset을 확인할 수 있는지 점검한다. 종료가 미확인되면 후속 로드를 멈추고 운영자가 MORAI의 정차와 제어 상태를 확인한다. 단독 시간의 첫 저속 시험에서도 제동과 P 전환을 화면으로 확인한다.
+
+개별 노드나 수동 기동을 점검할 때는 아래 순서를 사용한다. 수동 실행 중에는 자동 실행기를 추가로 기동하지 않는다.
+
 trial 디렉터리와 기록을 먼저 시작한다. `MPC_TRIAL`에는 후보·반복번호를 포함한 새 경로를 지정한다. 자세 확인을 통과한 뒤 고정 경로 publisher를 시작한다. 이 publisher는 `/planning/trajectory` body를 고정한 채 stamp를 갱신한다.
 
 ```bash
@@ -173,7 +186,7 @@ python3 "$AJOUNICE_ROOT/base_ws/src/control/mpc_lateral_controller/scripts/score
   --output "$MPC_TRIAL/scored/control_quality.json"
 ```
 
-`compare_paired_runs.py`는 고정 경로의 채점 영역을 0.25 m 간격으로 정렬한다. 공통 경로 커버리지 80% 이상, 같은 위치의 속도 차이 중앙값 2 km/h 이내, 충돌 자료와 정차 완주가 확인된 pair를 비교한다. 외측 편차의 부호는 A·B에서 오른쪽, C–E에서 왼쪽이다. 같은 bundle에서 반복한 PP/MPC 쌍마다 `--pair`를 추가한다. `--require-repeats`를 적용하면 기본 3쌍 이상의 결과를 검사한다. 시간과 차로 외곽은 별도 게이트로 보고한다. [최종 지표와 합격선](04-driving-and-evaluation.md)
+`compare_paired_runs.py`는 고정 경로의 채점 영역을 0.25 m 간격으로 정렬한다. 공통 경로 커버리지 80% 이상, 같은 위치의 속도 차이 중앙값 2 km/h 이내, 충돌 자료와 정차 완주가 확인된 pair를 비교한다. 외측 편차의 부호는 A·B에서 오른쪽, C–E에서 왼쪽이다. 같은 bundle에서 반복한 PP/MPC 쌍마다 `--pair`를 추가한다. `--require-repeats`를 적용하면 기본 3쌍 이상의 결과를 검사한다. `--timing`을 켜면 주행 중 timing과 코너 영역의 활성 모델 집계도 남는다. [최종 지표와 합격선](04-driving-and-evaluation.md)
 
 ```bash
 python3 "$AJOUNICE_ROOT/base_ws/src/control/mpc_lateral_controller/scripts/compare_paired_runs.py" \
@@ -202,3 +215,35 @@ python3 "$AJOUNICE_ROOT/base_ws/src/control/mpc_lateral_controller/scripts/check
   --lanelet-id 200889 --lanelet-id 200392 --lanelet-id 200178 \
   --output "$MPC_TRIAL/footprint.json"
 ```
+
+## 5. 후보별 결과 집계
+
+`campaign.json`의 `cases`에 사전 지정한 코너·참조 SHA·필요 반복 수를 넣고, `candidates`에 후보별 paired JSON 경로를 모은다. 아래는 A만 계획한 예다. B의 두 속도처럼 한 코너의 조건이 둘이면 각 조건을 별개 항목으로 적는다. `baseline`에 `pp`를 지정하면 15% 개선 기준을, `kinematic`을 지정하면 다이나믹의 10% 추가 개선 기준을 적용한다. 자동 실행 캠페인은 `require_supervised_receipts`를 켜 시작·정차·Park와 bag 기록을 함께 평가한다.
+
+```json
+{
+  "campaign_id": "kcity-fixed-reference",
+  "require_supervised_receipts": true,
+  "cases": {
+    "A": {
+      "corner": "A",
+      "reference_sha256": "24dbfdcb8ac543a08ac05bf26ee96e552780ea4b05074bb64043f6394d416b93",
+      "min_pairs": 3
+    }
+  },
+  "candidates": {
+    "kinematic_n30": {"baseline": "pp", "paired_reports": ["A_n30/paired.json"]}
+  }
+}
+```
+
+```bash
+python3 "$AJOUNICE_ROOT/base_ws/src/control/mpc_lateral_controller/scripts/summarize_morai_campaign.py" \
+  --manifest "$MPC_CAMPAIGN/campaign.json" --output "$MPC_CAMPAIGN/report.json" --require-eligible
+```
+
+집계는 계획한 조건별로 통과·실패·증거 부족을 보고한다. 같은 bag이나 tracking CSV를 다른 반복으로 재사용할 수 없다. 고정 참조에서 선택한 후보는 [전체 스택 평가](04-driving-and-evaluation.md#실험을-넓히는-순서)에 전달한다.
+
+## 실행기 검증 범위
+
+독립 ROS master에서 실제 PP·MPC와 기존 PI를 구동했다. 게이트를 연 상태에서는 직렬화된 PI 명령이 그대로 전달됐다. PI만 일시 정지시킨 시험에서 마지막 raw 명령 뒤 약 67 ms에 첫 제동이 발행됐다. MORAI 통신을 모의 처리한 전체 순서에서는 정상 종료와 충돌 주입 모두 정차·Park 피드백과 마지막 제동까지 bag에 남았다. 같은 출발 자세에서 로드 응답이 사라진 시험은 제어기와 송신기를 기동하기 전에 중단됐다. 실행기 검증 기록은 `artifacts/evaluation/mpc_runner_smoke_20261209/`에 있다. 실제 MORAI의 제동 적용과 PP 대비 성능은 운영 세션에서 측정한다.

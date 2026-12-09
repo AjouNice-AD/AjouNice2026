@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+"""Run one frozen MORAI trial on an operator-coordinated, sensor-only ROS graph."""
+
+import argparse
+from contextlib import ExitStack
+import fcntl
+import json
+import math
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+from threading import Lock
+import time
+from xml.etree import ElementTree
+import xmlrpc.client
+
+from morai_ab import bundled_reference, reference_message, require_isolated_master, sha256
+from replay_benchmark import LocalMasterTransport, start_process, stop_process, wait_ready
+
+
+CTRL = "/ctrl_cmd"
+RAW_CTRL = "/mpc_ab/raw_ctrl_cmd"
+PI = "/longi_pi_autoware"
+SENDER = "/morai_ctrl_cmd_udp_sender"
+REFERENCE = "/mpc_ab_reference"
+GATE = "/mpc_ab_command_gate"
+RECORDER = "/mpc_ab_recorder"
+ODOM = "/localization/kinematic_state"
+BAG_TOPICS = (
+    "/planning/trajectory", "/Ego_topic", "/CollisionData", ODOM, CTRL, RAW_CTRL,
+    "/vehicle/status/gear", "/vehicle/status/control_mode",
+    "/control/command/steering", "/control/autoware/controller_valid",
+    "/control/autoware/failure_reason", "/purepursuit_autoware/debug/controller_state",
+    "/mpc_lateral_controller/debug/timing", "/mpc_lateral_controller/debug/solver_status",
+    "/mpc_lateral_controller/debug/active_model", "/tf", "/tf_static",
+)
+
+
+class Graph:
+    def __init__(self, uri):
+        self.master = xmlrpc.client.ServerProxy(uri, transport=LocalMasterTransport())
+
+    def snapshot(self):
+        code, status, state = self.master.getSystemState(GATE)
+        if code != 1:
+            raise RuntimeError(status)
+        return dict(state[0]), dict(state[1])
+
+    def idle(self):
+        publishers, subscribers = self.snapshot()
+        occupied = (
+            "/planning/trajectory", CTRL, RAW_CTRL, "/control/command/steering",
+            "/control/autoware/controller_valid",
+        )
+        if any(publishers.get(topic) for topic in occupied) or SENDER in subscribers.get(CTRL, []):
+            raise RuntimeError("trial graph already has a command sender, controller or trajectory publisher")
+        for topic in ("/Ego_topic", "/CollisionData"):
+            if publishers.get(topic) != ["/morai_ego_udp_receiver"]:
+                raise RuntimeError(f"expected the sensor-only MORAI receiver on {topic}")
+        if len(publishers.get(ODOM, [])) != 1:
+            raise RuntimeError("expected one MORAI GT odometry provider")
+
+    def assert_owners(self, armed, reference_ready=True):
+        publishers, subscribers = self.snapshot()
+        expected = {CTRL: [GATE], "/planning/trajectory": [REFERENCE] if reference_ready else []}
+        if armed:
+            expected[RAW_CTRL] = [PI]
+        for topic, owners in expected.items():
+            if publishers.get(topic, []) != owners:
+                raise RuntimeError(f"unexpected publisher on {topic}: {publishers.get(topic)}")
+        if SENDER not in subscribers.get(CTRL, []):
+            raise RuntimeError("owned UDP command sender is unavailable")
+
+    def executable(self, name):
+        code, status, uri = self.master.lookupNode(GATE, name)
+        if code != 1:
+            raise RuntimeError(status)
+        node = xmlrpc.client.ServerProxy(uri, transport=LocalMasterTransport())
+        code, status, pid = node.getPid(GATE)
+        if code != 1:
+            raise RuntimeError(status)
+        exe = Path(f"/proc/{pid}/exe")
+        return {"pid": pid, "file": os.readlink(exe), "sha256": sha256(exe)}
+
+
+class CommandGate:
+    """Forward unmodified PI commands while armed and hold brake in every other state."""
+
+    def __init__(self):
+        import rospy
+        from morai_msgs.msg import CtrlCmd
+
+        self.lock = Lock()
+        self.armed = False
+        self.last_forward = 0.0
+        self.publisher = rospy.Publisher(CTRL, CtrlCmd, queue_size=1, tcp_nodelay=True)
+        self.subscriber = rospy.Subscriber(RAW_CTRL, CtrlCmd, self.receive, queue_size=1, tcp_nodelay=True)
+        self.brake = CtrlCmd(longlCmdType=1, brake=1.0)
+        self.timer = rospy.Timer(rospy.Duration(0.02), self.tick)
+
+    def receive(self, message):
+        if (message._connection_header or {}).get("callerid") != PI or message.longlCmdType != 1:
+            return
+        if not all(math.isfinite(value) for value in (message.accel, message.brake, message.steering)):
+            return
+        with self.lock:
+            if self.armed:
+                self.publisher.publish(message)
+                self.last_forward = time.monotonic()
+
+    def tick(self, _event):
+        with self.lock:
+            if not self.armed or time.monotonic() - self.last_forward > 0.06:
+                self.publisher.publish(self.brake)
+
+    def arm(self):
+        with self.lock:
+            self.last_forward = 0.0
+            self.armed = True
+
+    def disarm(self):
+        with self.lock:
+            self.armed = False
+            self.publisher.publish(self.brake)
+
+    def close(self):
+        self.timer.shutdown()
+        self.subscriber.unregister()
+        self.publisher.unregister()
+
+
+def candidate_launch(repo, args):
+    follower = repo / "base_ws/src/control/trajectory_follower"
+    if args.model == "pp":
+        return follower / "launch/pp_pi_autoware.launch", {
+            "repo_root": repo, "kinematic_state_topic": ODOM,
+        }
+    mpc = follower.parent / "mpc_lateral_controller"
+    return mpc / "launch/mpc_pi.launch", {
+        "shadow": "false", "kinematic_state_topic": ODOM, "model": args.model,
+        "horizon_steps": args.horizon_steps, "prediction_dt_s": args.prediction_dt_s,
+        "fine_steering_steps": args.fine_steering_steps, "tail_block_steps": args.tail_block_steps,
+        "mpc_config": args.mpc_config or mpc / "config/ioniq5_effective_test.yaml",
+        "common_config": follower / "config/trajectory_follower_autoware.yaml",
+        "pi_config": follower / "config/longi_pi_autoware.yaml",
+        "vehicle_config": repo / "configs/vehicle/ioniq5.yaml",
+    }
+
+
+def controller_wrapper(path, launch, arguments):
+    root = ElementTree.Element("launch")
+    group = ElementTree.SubElement(root, "group")
+    ElementTree.SubElement(group, "remap", {"from": CTRL, "to": RAW_CTRL})
+    include = ElementTree.SubElement(group, "include", {"file": str(launch)})
+    for name, value in arguments.items():
+        ElementTree.SubElement(include, "arg", {"name": name, "value": str(value)})
+    ElementTree.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
+
+
+def scenario_paths(bundle, manifest, scenario_dir):
+    names = [Path(manifest[field]).name for field in ("scenario_file", "network_file")]
+    if not names[0].startswith("mpc_ab_") or names[1] != f"{Path(names[0]).stem}_MN.json":
+        raise ValueError("expected a frozen MPC scenario and matching sidecar")
+    paths = (scenario_dir / names[0], scenario_dir / "EgoNetwork" / names[1])
+    for path, field in zip(paths, ("scenario_sha256", "network_sha256")):
+        if sha256(path) != manifest[field]:
+            raise ValueError(f"staged MORAI file differs from the bundle: {path}")
+    bundle_network = bundle / manifest["network_file"]
+    if sha256(bundle_network) != manifest["network_sha256"]:
+        raise ValueError("network sidecar in the trial bundle differs from its manifest")
+    return paths
+
+
+def load_scenario(path, request):
+    from trajectory_batch_runner.morai_udp_client import MoraiScenarioLoadClient
+
+    if (request["host"], request["port"]) != ("127.0.0.1", 9095):
+        raise ValueError("expected the local MORAI ScenarioLoad endpoint")
+    with MoraiScenarioLoadClient({"morai.scenario_load_udp": request}) as client:
+        return client.send(path)
+
+
+def write_state(folder, state):
+    path = folder / "trial.json"
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(state, indent=2, allow_nan=False) + "\n")
+    temporary.replace(path)
+
+
+def bag_receipt(path):
+    import rosbag
+
+    with rosbag.Bag(str(path), "r") as bag:
+        counts = {topic: bag.get_message_count(topic_filters=[topic]) for topic in BAG_TOPICS}
+        last_command = None
+        terminal_ego_time = None
+        for topic, msg, stamp in bag.read_messages(topics=[CTRL, "/Ego_topic"]):
+            if topic == CTRL:
+                last_command = (stamp.to_sec(), msg)
+            else:
+                terminal_ego_time = stamp.to_sec()
+        if not last_command or terminal_ego_time is None:
+            terminal_brake = False
+        else:
+            stamp, msg = last_command
+            terminal_brake = (
+                msg.longlCmdType == 1 and msg.accel == 0.0 and msg.brake == 1.0 and msg.steering == 0.0
+                and abs(stamp - terminal_ego_time) <= 0.25
+            )
+        return {"topic_counts": counts, "recorded_terminal_brake_and_ego": terminal_brake}
+
+
+def execute(args, repo, manifest, points, launch, launch_args):
+    import rospy
+    from morai_trial_monitor import TrialFailure, TrialMonitor
+
+    require_isolated_master(args.master_uri)
+    scenario, network = scenario_paths(args.bundle, manifest, args.scenario_dir)
+    local_profile = repo / "configs/network/ego_network_competition_local.json"
+    if json.loads(network.read_text()) != json.loads(local_profile.read_text()):
+        raise ValueError("staged network profile must match the local MORAI competition profile")
+    script = Path(__file__).with_name("morai_ab.py")
+    graph = Graph(args.master_uri)
+    output = args.output
+    output.mkdir(parents=True, exist_ok=False)
+    wrapper = output / "controller.launch"
+    controller_wrapper(wrapper, launch, launch_args)
+    state = {
+        "status": "PREPARING", "model": args.model, "reference_sha256": manifest["reference_sha256"],
+        "scenario_sha256": manifest["scenario_sha256"], "network_sha256": manifest["network_sha256"],
+        "git_sha": subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip(),
+        "controller_launch": str(launch), "controller_arguments": {k: str(v) for k, v in launch_args.items()},
+    }
+    write_state(output, state)
+    rosbag_path = output / "drive.bag"
+    sensor_launch = [
+        "roslaunch", "sensor_interface", "morai_udp_interface.launch", f"repo_root:={repo}",
+        f"network_config:={network}", "enable_sensors:=false", "enable_lidar:=false",
+        "enable_ego_network:=false", "enable_control:=true",
+    ]
+    park_launch = [
+        "roslaunch", str(repo / "base_ws/src/planning_addons/planning_scenario_validator/launch/parking_hold.launch"),
+        f"repo_root:={repo}", f"network_config:={network}",
+    ]
+    with (args.scenario_dir / ".mpc_ab_trial.lock").open("a") as session_lock, ExitStack() as stack:
+        fcntl.flock(session_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        graph.idle()
+        rospy.init_node(GATE[1:], disable_signals=True)
+        if rospy.get_param("/use_sim_time", False):
+            raise RuntimeError("the command watchdog requires the realtime ROS graph")
+        monitor = TrialMonitor(manifest, reference_message(points))
+        stack.callback(monitor.close)
+        record = start_process(stack, output, "record", [
+            "rosbag", "record", "-O", str(rosbag_path), *BAG_TOPICS, f"__name:={RECORDER[1:]}",
+        ])
+        wait_ready("bag recorder", 12, record, lambda: RECORDER in graph.snapshot()[1].get("/Ego_topic", []))
+        graph.idle()
+        state["status"] = "SCENARIO_REQUESTED"
+        write_state(output, state)
+        try:
+            load_at = monitor.mark_reload()
+            state["scenario_load_bytes"] = load_scenario(scenario, manifest["scenario_load_udp"])
+            state["start"] = monitor.wait_at_start(load_at, 15)
+        except TrialFailure as exc:
+            state["start"] = exc.to_dict()
+            state["status"] = "START_UNCONFIRMED"
+            write_state(output, state)
+            return state
+        gate = CommandGate()
+        stack.callback(gate.close)
+        sender = start_process(stack, output, "drive_sender", sensor_launch)
+        controller = None
+        try:
+            wait_ready("drive command sender", 8, sender, lambda: SENDER in graph.snapshot()[1].get(CTRL, []))
+            graph.assert_owners(armed=False, reference_ready=False)
+            controller = start_process(stack, output, "controller", ["roslaunch", str(wrapper)])
+            wait_ready("remapped longitudinal PI", 10, controller, lambda: graph.snapshot()[0].get(RAW_CTRL) == [PI])
+            graph.assert_owners(armed=True, reference_ready=False)
+            subprocess.run(["rosparam", "dump", str(output / "ros_params.yaml")], check=True, timeout=8)
+            lateral = "/purepursuit_autoware" if args.model == "pp" else "/mpc_lateral_controller"
+            state["active_executables"] = {name: graph.executable(name) for name in (lateral, PI, SENDER)}
+
+            def process_check():
+                for process in (record, reference, sender, controller):
+                    if process.poll() is not None:
+                        raise RuntimeError(f"owned subprocess {process.pid} died with exit {process.returncode}")
+                graph.assert_owners(armed=True)
+
+            state["status"] = "DRIVING"
+            write_state(output, state)
+            # Start with no trajectory so the controller cannot accumulate unsent
+            # steering history while the gate holds its initialization brake.
+            gate.arm()
+            reference = start_process(stack, output, "reference", [
+                sys.executable, str(script), "publish", "--bundle", str(args.bundle),
+                "--master-uri", args.master_uri,
+            ])
+            wait_ready("frozen reference", 8, reference, lambda: (
+                graph.snapshot()[0].get("/planning/trajectory") == [REFERENCE]
+                and rospy.get_param(f"{REFERENCE}/reference_sha256", "") == manifest["reference_sha256"]
+            ))
+            state["drive"] = monitor.drive(args.timeout_s, process_check)
+        except TrialFailure as exc:
+            state["drive"] = exc.to_dict()
+        except KeyboardInterrupt:
+            state["drive"] = {"status": "INTERRUPTED"}
+        except Exception as exc:
+            state["drive"] = {"status": "TRIAL_ERROR", "detail": str(exc)}
+        finally:
+            brake_at = time.monotonic()
+            gate.disarm()
+            # Preserve sustained brake on the drive transport until stop is observed.
+            old_handlers = [(sig, signal.signal(sig, signal.SIG_IGN)) for sig in (signal.SIGINT, signal.SIGTERM)]
+            try:
+                state["stop"] = monitor.wait_stopped(brake_at, 12)
+                if sender.poll() is not None:
+                    raise RuntimeError("drive transport exited before verified stop")
+                stop_process(sender)
+                deadline = time.monotonic() + 2
+                while SENDER in graph.snapshot()[1].get(CTRL, []):
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("drive transport has not released its ROS subscription")
+                    time.sleep(0.05)
+                parked_after = time.monotonic()
+                park = start_process(stack, output, "park_sender", park_launch)
+                wait_ready("Park command sender", 8, park, lambda: (
+                    SENDER in graph.snapshot()[1].get(CTRL, [])
+                    and rospy.get_param(f"{SENDER}/gear", 0) == 1
+                ))
+                state["park"] = monitor.wait_stopped(parked_after, 8, require_park=True)
+                if park.poll() is not None:
+                    raise RuntimeError("Park transport exited before verified park")
+                stop_process(park)
+            except Exception as exc:
+                state["stop_error"] = str(exc)
+            finally:
+                for sig, handler in old_handlers:
+                    signal.signal(sig, handler)
+            write_state(output, state)
+
+        if controller is not None:
+            stop_process(controller)
+        stop_process(record)
+        try:
+            state["bag"] = bag_receipt(rosbag_path)
+        except Exception as exc:
+            state["bag_error"] = str(exc)
+        if "stop_error" in state:
+            state["status"] = "STOP_UNCONFIRMED"
+        elif "bag_error" in state or not state["bag"]["recorded_terminal_brake_and_ego"] or any(
+            state["bag"]["topic_counts"][topic] == 0 for topic in (
+            "/Ego_topic", "/CollisionData", "/planning/trajectory", CTRL, RAW_CTRL, ODOM,
+        )):
+            state["status"] = "BAG_INCOMPLETE"
+        else:
+            drive_status = state["drive"]["status"]
+            state["status"] = "SUCCESS" if drive_status == "goal" else drive_status
+        write_state(output, state)
+    return state
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bundle", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True, help="new trial directory")
+    parser.add_argument("--repo-root", type=Path, default=Path.cwd())
+    parser.add_argument("--master-uri", required=True)
+    parser.add_argument("--scenario-dir", type=Path, help="MORAI map folder containing the staged bundle")
+    parser.add_argument("--model", required=True, choices=("pp", "kinematic", "dynamic"))
+    parser.add_argument("--mpc-config", type=Path)
+    parser.add_argument("--horizon-steps", type=int, default=30)
+    parser.add_argument("--prediction-dt-s", type=float, default=0.05)
+    parser.add_argument("--fine-steering-steps", type=int, default=0)
+    parser.add_argument("--tail-block-steps", type=int, default=1)
+    parser.add_argument("--timeout-s", type=float, default=45)
+    parser.add_argument("--execute-exclusive-morai", action="store_true",
+                        help="run only during an agreed exclusive MORAI session; default prints the plan")
+    args = parser.parse_args()
+    if not math.isfinite(args.timeout_s) or args.timeout_s <= 0:
+        parser.error("--timeout-s must be finite and positive")
+    if args.execute_exclusive_morai and not args.scenario_dir:
+        parser.error("--scenario-dir is required for a live trial")
+    args.bundle = args.bundle.resolve()
+    args.output = args.output.resolve()
+    args.mpc_config = args.mpc_config.resolve() if args.mpc_config else None
+    repo = args.repo_root.resolve()
+    try:
+        manifest, points = bundled_reference(args.bundle)
+        launch, launch_args = candidate_launch(repo, args)
+        if not args.execute_exclusive_morai:
+            print(json.dumps({
+                "model": args.model, "launch": str(launch), "arguments": {k: str(v) for k, v in launch_args.items()},
+                "corner": manifest["corner"], "reference_sha256": manifest["reference_sha256"],
+                "ros_master_uri": args.master_uri, "output": str(args.output),
+            }, indent=2))
+            return 0
+        def stop_trial(_sig, _frame):
+            raise KeyboardInterrupt
+
+        signal.signal(signal.SIGTERM, stop_trial)
+        state = execute(args, repo, manifest, points, launch, launch_args)
+        print(json.dumps(state, indent=2, allow_nan=False))
+        return 0 if state["status"] == "SUCCESS" else 1
+    except KeyboardInterrupt:
+        parser.exit(130, "run_morai_trial: interrupted\n")
+    except (OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError,
+            xmlrpc.client.Error) as exc:
+        parser.exit(1, f"run_morai_trial: {exc}\n")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

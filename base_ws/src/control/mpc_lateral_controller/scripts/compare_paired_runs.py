@@ -2,6 +2,7 @@
 """Compare fixed-reference PP/MPC trials at the same moving corner stations."""
 
 import argparse
+from collections import Counter
 import csv
 import hashlib
 import json
@@ -111,11 +112,14 @@ def timing_report(trial, topic):
     import rosbag
 
     valid_topic = "/control/autoware/controller_valid"
+    model_topic = "/mpc_lateral_controller/debug/active_model"
     started_s = None
     final_elapsed_s = trial["data"][-1, 0]
+    ego_time = trial["data"][:, 0]
+    models, corner_models = Counter(), Counter()
     ticks, malformed = [], 0
     with rosbag.Bag(str(trial["bag"]), "r") as bag:
-        for name, msg, stamp in bag.read_messages(topics=[valid_topic, topic]):
+        for name, msg, stamp in bag.read_messages(topics=[valid_topic, topic, model_topic]):
             elapsed = stamp.to_sec()
             if started_s is None:
                 if name == valid_topic and msg.data:
@@ -129,9 +133,16 @@ def timing_report(trial, topic):
                     malformed += 1
                 else:
                     ticks.append(entry)
+            elif name == model_topic and msg.data:
+                models[msg.data] += 1
+                since_start = elapsed - started_s
+                i = int(np.searchsorted(ego_time, since_start, side="right")) - 1
+                if i >= 0 and since_start - ego_time[i] <= 0.1 and trial["moving_corner"][i]:
+                    corner_models[msg.data] += 1
     result = {
         "topic": topic, "active_ticks": len(ticks), "malformed": malformed,
         "minimum_valid_ticks": MIN_TIMING_VALID_TICKS, "screen_passed": False,
+        "active_model_counts": dict(models), "moving_corner_model_counts": dict(corner_models),
     }
     if not ticks:
         return result
