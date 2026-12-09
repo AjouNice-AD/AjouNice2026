@@ -190,6 +190,46 @@ def scenario_paths(bundle, manifest, scenario_dir):
     return paths
 
 
+def road_surface_receipt(bundle, manifest, points):
+    """Bind live pavement observations to the exact frozen route."""
+    path = bundle / "road_surface.json"
+    route = str(manifest["corner"])
+    if not path.is_file():
+        if re.fullmatch(r"k[cr][0-9][a-z0-9]*", route):
+            raise ValueError("generated routes need road_surface.json with MORAI pavement observations")
+        return None
+    proof = json.loads(path.read_text())
+    if (proof.get("reference_sha256") != manifest["reference_sha256"]
+            or proof.get("map") != "R_KR_PR_K-city_2025"
+            or proof.get("source") != "MORAI parked visual survey"):
+        raise ValueError("road surface proof must match the current MORAI map and reference")
+    import numpy as np
+
+    clearance = (manifest["expected_morai_pose"]["z"] + manifest["map_to_morai"]["xyz"][2]
+                 - manifest["start_map"]["z"])
+    positions = []
+    for sample in proof.get("paved_samples", []):
+        station = float(sample["station_m"])
+        if not 0.0 <= station <= points[-1, 0]:
+            raise ValueError("road surface observation has an invalid reference station")
+        image = (path.parent / sample["image"]).resolve()
+        if not image.is_file() or sha256(image) != sample["image_sha256"]:
+            raise ValueError("road surface observation image does not match its SHA-256")
+        expected = [float(np.interp(station, points[:, 0], points[:, dimension])) for dimension in (1, 2, 3)]
+        actual = [float(coordinate) for coordinate in sample["parked_map_xyz_m"]]
+        if (sample.get("surface") != "paved" or sample.get("park_verified") is not True
+                or len(actual) != 3 or not all(math.isfinite(x) for x in actual)
+                or math.dist(actual[:2], expected[:2]) > 0.5
+                or abs(actual[2] - (expected[2] + clearance)) > 0.35):
+            raise ValueError(f"MORAI pavement or parked geometry is unverified at station {station:.2f}")
+        positions.append(station)
+    positions = sorted(set(positions))
+    if (len(positions) < 2 or positions[0] > 0.5 or points[-1, 0] - positions[-1] > 0.5
+            or any(b - a > 25.0 for a, b in zip(positions, positions[1:]))):
+        raise ValueError("MORAI pavement observations must cover the start, end and intervals of at most 25 m")
+    return {"path": str(path.resolve()), "sha256": sha256(path), "checked_stations_m": positions}
+
+
 def load_scenario(path, request):
     from trajectory_batch_runner.morai_udp_client import MoraiScenarioLoadClient
 
@@ -276,6 +316,7 @@ def execute(args, repo, manifest, points, launch, launch_args):
 
     require_isolated_master(args.master_uri)
     scenario, network = scenario_paths(args.bundle, manifest, args.scenario_dir)
+    surface = road_surface_receipt(args.bundle, manifest, points)
     local_profile = repo / VALIDATOR_NETWORK_PROFILE
     if json.loads(network.read_text()) != json.loads(local_profile.read_text()):
         raise ValueError("staged network profile must match the local MORAI validator profile")
@@ -292,6 +333,8 @@ def execute(args, repo, manifest, points, launch, launch_args):
         "git_sha": subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip(),
         "controller_launch": str(launch), "controller_arguments": {k: str(v) for k, v in launch_args.items()},
     }
+    if surface:
+        state["road_surface"] = surface
     write_state(output, state)
     rosbag_path = output / "drive.bag"
     sensor_launch = [
@@ -309,7 +352,7 @@ def execute(args, repo, manifest, points, launch, launch_args):
         rospy.init_node(GATE[1:], disable_signals=True)
         if rospy.get_param("/use_sim_time", False):
             raise RuntimeError("the command watchdog requires the realtime ROS graph")
-        monitor = TrialMonitor(manifest, reference_message(points))
+        monitor = TrialMonitor(manifest, reference_message(points), monitor_road_height=bool(surface))
         stack.callback(monitor.close)
         record = start_process(stack, output, "record", [
             "rosbag", "record", "-O", str(rosbag_path), *BAG_TOPICS, f"__name:={RECORDER[1:]}",

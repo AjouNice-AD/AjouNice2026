@@ -81,6 +81,8 @@ roslaunch bringup maptf_morai_deg_correction.launch repo_root:="$AJOUNICE_ROOT" 
 
 반복 시험은 `run_morai_trial.py`를 사용한다. 실행기가 bag을 연 뒤 Park와 제동을 확인하고 ScenarioLoad, 시작 자세 검사, 단일 제어기 기동, 고정 참조 발행을 수행한다. 먼저 아래 명령에서 `--execute-exclusive-morai`를 생략해 후보·bundle·출력 경로를 확인할 수 있다.
 
+새 K-City 경로는 MORAI에서 Park 상태로 시작·종료와 25 m 이내의 중간 지점이 포장면에 있는지 확인한다. bundle의 `road_surface.json`에는 참조 SHA와 정차 좌표·사진 SHA를 기록한다. 실행기는 포장면 확인이 있어야 생성 경로를 구동하고, 출발 전과 주행 중 GT 높이 차이가 0.35 m를 넘으면 제동·Park 수순으로 전환한다. 실제 포장과 독립 대조하지 않은 지도 경로는 실측 커버리지 집계에서 빠진다. [포장면 문제와 수정](15-acquisition-and-lut-progress.md#k-city-주행-범위)
+
 ```bash
 python3 "$AJOUNICE_ROOT/base_ws/src/control/mpc_lateral_controller/scripts/run_morai_trial.py" \
   --repo-root "$AJOUNICE_ROOT" --bundle "$MPC_BUNDLE" --output "$MPC_TRIAL" \

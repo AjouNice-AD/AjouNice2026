@@ -574,12 +574,20 @@ def actual_coverage(bundle, trial_dir, output):
     observed[grid_indices] = 3.6 * (
         speed[a] + (speed[b] - speed[a]) * (grid[grid_indices] - station[a]) / ds
     )
+    surface_path = bundle / "road_surface.json"
+    surface_receipt = trial.get("road_surface", {})
+    road_surface_verified = (
+        surface_path.is_file()
+        and surface_receipt.get("sha256") == sha256(surface_path)
+        and bool(surface_receipt.get("checked_stations_m"))
+        and "road_height_error_m" in trial.get("drive", {})
+    )
     nominal = (
         trial["status"] == "SUCCESS" and trial["park"]["park_verified"]
         and trial["bag"]["recorded_terminal_brake_and_ego"]
         and score["reached_stationary_goal"] and score["collision_status_observed"]
         and not score["collision"] and score["implausible_pose_steps"] == 0
-        and bool(footprint["observed_tracking_in_corridor"])
+        and bool(footprint["observed_tracking_in_corridor"]) and road_surface_verified
     )
     roads = []
     for key in dict.fromkeys(info["road_keys"]):
@@ -602,6 +610,7 @@ def actual_coverage(bundle, trial_dir, output):
         "trip": info["corner"],
         "requested_speed_kph": info["target_speed_kph"],
         "nominal_receipts_pass": bool(nominal),
+        "road_surface_verified": bool(road_surface_verified),
         "station_grid_m": 0.5,
         "reference_sha256": reference_id,
         "route_station_sha256": info["route_station_sha256"],

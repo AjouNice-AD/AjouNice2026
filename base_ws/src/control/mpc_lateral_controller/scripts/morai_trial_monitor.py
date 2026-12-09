@@ -1,5 +1,6 @@
 """Read-only GT feedback gates for a single isolated MORAI trial."""
 
+from bisect import bisect_right
 from collections import deque
 from dataclasses import dataclass
 import math
@@ -24,6 +25,7 @@ RELOAD_HEADING_RAD = math.radians(8.0)
 PROGRESS_STEP_M = 0.5
 PROGRESS_TIMEOUT_S = 5.0
 MAX_LATERAL_ERROR_M = 2.5
+ROAD_HEIGHT_TOLERANCE_M = 0.35
 GOAL_MARGIN_M = 3.0
 GOAL_TRAVEL_RATIO = 0.85
 GOAL_MAX_SPEED_MPS = 0.25
@@ -56,6 +58,7 @@ class OdometrySample:
     yaw: float
     vx: float
     vy: float
+    z: float = 0.0
 
     @property
     def speed(self):
@@ -102,7 +105,8 @@ class SignalHold:
 class TrialMonitor:
     """Observe a trial after the owning process has initialized rospy."""
 
-    def __init__(self, manifest, reference_message, *, ros=None, monotonic=time.monotonic):
+    def __init__(self, manifest, reference_message, *, ros=None, monotonic=time.monotonic,
+                 monitor_road_height=False):
         if ros is None:
             import rospy as ros
         from morai_msgs.msg import CollisionData
@@ -115,6 +119,13 @@ class TrialMonitor:
         self._end = manifest["end_map"]
         self._matcher = TrajectoryMatcher(reference_message)
         self._length = self._matcher.stations[-1]
+        self._road_height = None
+        if monitor_road_height:
+            clearance = (manifest["expected_morai_pose"]["z"] + manifest["map_to_morai"]["xyz"][2]
+                         - self._start["z"])
+            self._road_height = [point.pose.position.z + clearance for point in reference_message.points]
+            if not all(math.isfinite(z) for z in self._road_height):
+                raise ValueError("pavement guard needs a finite elevation profile")
         if not math.isfinite(self._length) or self._length <= 0.0:
             raise ValueError("GT monitor requires a finite, nonzero reference length")
         self._condition = threading.Condition()
@@ -161,9 +172,10 @@ class TrialMonitor:
             if issue:
                 self._odom = None
             else:
+                z = getattr(pose.position, "z", 0.0)
                 self._odom = OdometrySample(
                     self._clock(), stamp_ns, pose.position.x, pose.position.y,
-                    yaw_from_quaternion(orientation), velocity.x, velocity.y,
+                    yaw_from_quaternion(orientation), velocity.x, velocity.y, z,
                 )
             self._pending.append(self._odom)
             self._condition.notify_all()
@@ -342,11 +354,30 @@ class TrialMonitor:
             if sample.received <= after:
                 continue
             if self._is_at_start(sample):
+                self._check_road_height(sample, 0.0, observations)
                 hold.add(sample)
             else:
                 hold.clear()
         observations["settled_samples"] = hold.count
         return "" if hold.count >= 5 else "fewer than five fresh samples at the frozen stationary start"
+
+    def _check_road_height(self, sample, station, observations):
+        if self._road_height is None:
+            return
+        stations = self._matcher.stations
+        right = min(len(stations) - 1, bisect_right(stations, station))
+        left = max(0, right - 1)
+        length = stations[right] - stations[left]
+        ratio = min(1.0, max(0.0, (station - stations[left]) / length)) if length > 0.0 else 1.0
+        expected = self._road_height[left] + ratio * (self._road_height[right] - self._road_height[left])
+        if not math.isfinite(sample.z):
+            raise TrialFailure("road_height_unverified", "GT elevation is invalid", observations)
+        residual = sample.z - expected
+        observations.update(road_height_station_m=station, road_height_expected_m=expected,
+                            road_height_actual_m=sample.z, road_height_error_m=residual)
+        if abs(residual) > ROAD_HEIGHT_TOLERANCE_M:
+            raise TrialFailure("road_height_unverified", "GT elevation differs from the verified paved route",
+                               observations)
 
     def drive(self, timeout_s, process_check):
         """Wait for the scored goal or raise with evidence for the runner to brake."""
@@ -399,6 +430,7 @@ class TrialMonitor:
                 previous = current
                 match = self._matcher.match(current.x, current.y, current.yaw, current.vx)
                 station = match["matched_gt_station_m"]
+                self._check_road_height(current, station, observations)
                 distance = math.hypot(current.x - self._end["x"], current.y - self._end["y"])
                 if station >= last_progress_station + PROGRESS_STEP_M:
                     last_progress_station = station

@@ -293,6 +293,8 @@ def verified_completed(pair, models):
     for evidence in report["coverage_receipts"].values():
         if fingerprint(Path(evidence["path"])) != evidence:
             raise ValueError(f"completed pair evidence changed at {pair}")
+        if not read_json(Path(evidence["path"])).get("road_surface_verified"):
+            return False
     named_attempt = attempts[-1]
     if not (named_attempt / "pair.json").is_file() or fingerprint(
         named_attempt / "pair.json"

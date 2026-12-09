@@ -92,11 +92,15 @@ class DirectedRoutePlanTest(unittest.TestCase):
                 "road_keys": ["1+", "2-"], "corner": "kc001", "target_speed_kph": 22.0,
                 "provenance": {"map_sha256": "map-hash", "projector_sha256": "projector-hash"},
             })
-            write_json(trial / "trial.json", {
+            surface = bundle / "road_surface.json"
+            write_json(surface, {"reference_sha256": digest})
+            trial_info = {
                 "reference_sha256": digest, "status": "SUCCESS",
                 "park": {"park_verified": True}, "model": "pp",
                 "bag": {"recorded_terminal_brake_and_ego": True},
-            })
+                "drive": {"road_height_error_m": 0.02},
+            }
+            write_json(trial / "trial.json", trial_info)
             write_json(scored / "summary.json", {
                 "bag": str(bag), "reference_sha256": digest, "ego_samples": len(station_values),
                 "reached_stationary_goal": True, "collision_status_observed": True, "collision": False,
@@ -112,8 +116,15 @@ class DirectedRoutePlanTest(unittest.TestCase):
             })
             output = root / "coverage.json"
             actual_coverage(bundle, trial, output)
+            self.assertFalse(read_json(output)["nominal_receipts_pass"])
+            trial_info["road_surface"] = {"sha256": sha256(surface), "checked_stations_m": [0.0, 2.0]}
+            (trial / "trial.json").unlink()
+            write_json(trial / "trial.json", trial_info)
+            output.unlink()
+            actual_coverage(bundle, trial, output)
             report = read_json(output)
             self.assertTrue(report["nominal_receipts_pass"])
+            self.assertTrue(report["road_surface_verified"])
             self.assertEqual([road["road_key"] for road in report["roads"]], ["1+", "2-"])
             self.assertEqual([road["observed_stations_at_or_above_kph"]["20"] for road in report["roads"]], [2, 2])
             with track.open("a", encoding="utf-8") as stream:
