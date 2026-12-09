@@ -11,7 +11,7 @@
 
 표의 설정은 K-City 41 km/h 포장 차로 변경 폐루프에 사용한 후보들이다. 같은 MORAI 차량, 참조 궤적, 종방향 PI와 odometry를 지정하여 `run_morai_trial.py --model … --mpc-config …`에서 비교한다. 좌우 반복과 다른 속도에서 확인한 범위는 실험 문서에 기록했다. [실행 순서](../../../../docs/control/mpc/10-closed-loop-runbook.md) · [폐루프 결과](../../../../docs/control/mpc/20-dynamic-pilots.md)
 
-632 m 포장 경로 `kr98351`에는 [35 km/h 선형 설정](config/ioniq5_linear_kcity_35_trial.yaml)과 [35 km/h Pacejka 설정](config/ioniq5_pacejka_kcity_35_trial.yaml)을 사용했다. 두 설정은 전진 저속 요율 배율 0.77과 20–28 km/h의 조향 변화율 가중치 0.08→0.9를 사용한다. Pacejka 설정은 직접 CG 횡속도와 native 요율을 보존하는 검증용 `morai_validation_odometry.launch`에 연결한다. 20 km/h의 포장 좌회전 경로 `kr082`에는 [20 km/h 선형 설정](config/ioniq5_linear_kcity_20_trial.yaml)을 사용했다. [저속 및 중속 비교](../../../../docs/control/mpc/20-dynamic-pilots.md#별도-k-city-도로의-2035-kmh-추종)
+632 m 포장 경로 `kr98351`에는 [35 km/h 선형 설정](config/ioniq5_linear_kcity_35_trial.yaml)과 [35 km/h Pacejka 설정](config/ioniq5_pacejka_kcity_35_trial.yaml)을 사용했다. 두 설정은 전진 저속 요율 배율 0.77과 20–28 km/h의 조향 변화율 가중치 0.08→0.9를 사용한다. 35 km/h Pacejka 설정은 직접 CG 횡속도와 native 요율을 보존하는 검증용 `morai_validation_odometry.launch`에 연결한다. 20 km/h 포장 코너 `kr082`와 `kr114`에서 사용한 [선형 설정](config/ioniq5_linear_kcity_20_trial.yaml)과 [Pacejka 설정](config/ioniq5_pacejka_kcity_20_trial.yaml)은 동일한 키네마틱 저속 분기로 동작했다. [저속 및 중속 비교](../../../../docs/control/mpc/20-dynamic-pilots.md#별도-k-city-도로의-2035-kmh-추종)
 
 K-City `200311+` S자의 55 km/h 목표 시험에 사용한 [Pacejka 설정](config/ioniq5_pacejka_kr311_trial.yaml)은 `morai_validation_odometry.launch` 및 순정 PI와 함께 실행했다. 같은 시험의 PP·선형 결과와 운행 범위는 [S자 경로 결과](../../../../docs/control/mpc/20-dynamic-pilots.md#대회-도로에서의-별도-55-kmh-시험)에 있다.
 
