@@ -90,6 +90,30 @@ TEST(MpcCore, KeepsThePreviewWhileReducingTheNumberOfSteeringVariables)
   EXPECT_NEAR(output.steering_rad, 0.0, 1e-4);
 }
 
+TEST(MpcCore, WeightsTheSignedFrontBumperErrorWhenEnabled)
+{
+  Settings settings;
+  settings.horizon_steps = 10;
+  settings.weight_heading = 0.0;
+  const auto path = straight_reference(3.0);
+  const VehicleState state{5.0, -0.10, 0.05, 3.0, 0.0, 0.0};
+  const auto baseline = Controller(settings).step(path, state, 0.02, 0.06);
+  ASSERT_TRUE(baseline.valid) << baseline.failure_reason;
+  EXPECT_GT(baseline.steering_rad, 0.0);
+
+  settings.front_overhang_m = 0.845;
+  const auto disabled = Controller(settings).step(path, state, 0.02, 0.06);
+  ASSERT_TRUE(disabled.valid) << disabled.failure_reason;
+  EXPECT_NEAR(disabled.steering_rad, baseline.steering_rad, settings.solver_eps_abs);
+
+  settings.weight_front_lateral = 3.0;
+  const auto enabled = Controller(settings).step(path, state, 0.02, 0.06);
+  ASSERT_TRUE(enabled.valid) << enabled.failure_reason;
+  EXPECT_LT(enabled.steering_rad, 0.0);
+  settings.front_overhang_m = 0.0;
+  EXPECT_THROW(Controller{settings}, std::invalid_argument);
+}
+
 TEST(MpcCore, InterpolatesTheSteeringRateCostWithoutChangingTheSolverConstraints)
 {
   Settings schedule;

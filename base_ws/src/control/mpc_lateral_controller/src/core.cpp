@@ -74,15 +74,19 @@ void validateSettings(const Settings & s)
     s.fine_steering_steps >= 0 && s.fine_steering_steps <= s.horizon_steps;
   if (!bounded_size || (s.tail_block_steps > 1 && s.fine_steering_steps < 1) ||
     !positive(s.prediction_dt_s) || !positive(s.control_dt_s) ||
-    !positive(s.wheelbase_m) || !positive(s.max_steer_rad) ||
+    !positive(s.wheelbase_m) || !nonnegative(s.front_overhang_m) || !positive(s.max_steer_rad) ||
     s.max_steer_rad >= kPi / 2.0 || !positive(s.max_steer_rate_radps) ||
     !nonnegative(s.steer_tau_s) || !nonnegative(s.steer_delay_s) ||
     !positive(s.weight_lateral) || !nonnegative(s.weight_heading) ||
+    !nonnegative(s.weight_front_lateral) ||
     !positive(s.weight_steer) || !nonnegative(s.weight_steer_rate) ||
     !positive(s.weight_terminal) || !positive(s.solver_eps_abs) ||
     !positive(s.solver_eps_rel) || s.solver_max_iter <= 0)
   {
     throw std::invalid_argument("invalid MPC horizon, steering limits, weights or solver settings");
+  }
+  if (s.weight_front_lateral > 0.0 && !positive(s.front_overhang_m)) {
+    throw std::invalid_argument("front lateral error cost requires a positive vehicle front overhang");
   }
 
   const auto & speeds = s.steer_rate_weight_speed_mps;
@@ -1184,6 +1188,7 @@ private:
     const double steer_rate_weight)
   {
     const double dt = s_.prediction_dt_s;
+    const double front_arm = direction * (s_.wheelbase_m + s_.front_overhang_m);
     ModelVector nominal = base;
     sensitivity_.setZero();
     hessian_.setZero();
@@ -1214,6 +1219,13 @@ private:
       const double terminal = (k == s_.horizon_steps - 1) ? s_.weight_terminal : 1.0;
       addStateCost(kLateralError, base(kLateralError), s_.weight_lateral * dt * terminal);
       addStateCost(kHeadingError, base(kHeadingError), s_.weight_heading * dt * terminal);
+      if (s_.weight_front_lateral > 0.0) {
+        // Small-angle front-bumper cross-track error relative to a rigid rear-axle reference.
+        const auto front_row = sensitivity_.row(kLateralError) +
+          front_arm * sensitivity_.row(kHeadingError);
+        const double front_offset = base(kLateralError) + front_arm * base(kHeadingError);
+        addStateCost(front_row, front_offset, s_.weight_front_lateral * dt * terminal);
+      }
       const int move = first_steps_[k];
       hessian_(move, move) += 2.0 * s_.weight_steer * dt;
       linear_[move] -= 2.0 * s_.weight_steer * dt * model.feedforward;
@@ -1236,7 +1248,12 @@ private:
 
   void addStateCost(const int index, const double offset, const double weight)
   {
-    const auto row = sensitivity_.row(index);
+    addStateCost(sensitivity_.row(index), offset, weight);
+  }
+
+  template<typename Derived>
+  void addStateCost(const Eigen::MatrixBase<Derived> & row, const double offset, const double weight)
+  {
     hessian_.noalias() += (2.0 * weight) * row.transpose() * row;
     linear_.noalias() += (2.0 * weight * offset) * row.transpose();
   }

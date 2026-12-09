@@ -44,6 +44,7 @@ struct Settings
   double prediction_dt_s{0.05};
   double control_dt_s{0.02};
   double wheelbase_m{3.0};
+  double front_overhang_m{0.0};
   double max_steer_rad{0.6981317007977318};
   double max_steer_rate_radps{3.141592653589793};
   double steer_tau_s{0.0};
@@ -70,6 +71,7 @@ struct Settings
 
   double weight_lateral{3.0};
   double weight_heading{2.0};
+  double weight_front_lateral{0.0};
   double weight_steer{0.10};
   double weight_steer_rate{0.03};
   std::vector<double> steer_rate_weight_speed_mps;

@@ -178,6 +178,7 @@ private:
     }
     param("mpc/weight_lateral", settings_.weight_lateral);
     param("mpc/weight_heading", settings_.weight_heading);
+    param("mpc/weight_front_lateral", settings_.weight_front_lateral);
     param("mpc/weight_steer", settings_.weight_steer);
     param("mpc/weight_steer_rate", settings_.weight_steer_rate);
     param("mpc/steer_rate_weight_schedule/speed_mps", settings_.steer_rate_weight_speed_mps);
@@ -188,6 +189,7 @@ private:
     param("mpc/solver_max_iter", settings_.solver_max_iter);
 
     param("vehicle/wheelbase_m", settings_.wheelbase_m);
+    param("vehicle/front_overhang_m", settings_.front_overhang_m);
     if (!private_nh_.getParam("vehicle/max_steer_rad", settings_.max_steer_rad)) {
       double max_steer_deg = settings_.max_steer_rad * 180.0 / kPi;
       param("vehicle/max_wheel_angle_deg", max_steer_deg);
