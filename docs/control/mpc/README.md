@@ -30,6 +30,7 @@
 | [140 km/h 계측과 비선형 LUT 평가 계획](14-high-speed-lut-evaluation-plan.md) | MORAI 후보 맵, 종횡 통합용 원본, 선형·비선형 모델과 추종 비교 |
 | [실제 계측과 비선형 후보 검증 상태](15-acquisition-and-lut-progress.md) | KIAPI와 140 km/h 실측, 요청 기동 원장, K-City 준비 경로와 LUT 한계 |
 | [기존 대회 풀스택 시나리오](16-competition-full-stack.md) | 대회 원본 bag과 시나리오, 횡제어기 교체, 실주행 데이터와 판정 |
+| [대회 주행 조향 진동 분석](17-competition-steering-oscillation.md) | 40 km/h 이상 실측 조향, 적용 설정, 같은 입력으로 한 오프라인 비교 |
 
 ## 첫 평가에 사용할 구간과 데이터
 
