@@ -1,0 +1,37 @@
+# Frozen IONIQ 5 pilot configuration for the paved K-City kc922 41 km/h lane change.
+control_rate_hz: 50.0
+mpc:
+  dynamic_min_speed_mps: 6.0
+  fine_steering_steps: 0
+  horizon_steps: 30
+  model: dynamic
+  prediction_dt_s: 0.05
+  solver_eps_abs: 1.0e-05
+  solver_eps_rel: 1.0e-05
+  solver_max_iter: 300
+  tail_block_steps: 1
+  weight_heading: 2.0
+  weight_lateral: 3.0
+  weight_steer: 0.1
+  weight_steer_rate: 2.5
+  weight_terminal: 2.0
+publish_reserve_ms: 1.0
+solver_budget_ms: 8.0
+vehicle:
+  cf_nprad: 139205.0
+  cr_nprad: 834943.0
+  iz_kgm2: 9539.0
+  lf_m: 1.698952
+  lr_m: 1.301048
+  mass_kg: 1906.665
+  max_steer_rate_radps: 3.141592653589793
+  max_wheel_angle_deg: 40.0
+  steer_delay_s: 0.035678
+  steer_tau_s: 0.021925
+  wheelbase_m: 3.0
+vy_estimator:
+  max_abs_mps: 4.0
+  max_interval_s: 0.12
+  min_consistent_samples: 3
+  time_constant_s: 0.1
+  yaw_rate_filter_tau_s: 0.12

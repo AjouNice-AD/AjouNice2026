@@ -20,4 +20,18 @@ D58 조향 변화율이 커진 순간에는 동역학 모델에 필요한 횡속
 
 실제 설치 파일, 차체 운동으로 적합한 계수 해시, 동일 시나리오의 PP 세 번을 확인해 41 km/h 포장 구간을 주행했다. 유효 발행 p99 0.729 ms였고 900틱 중 894틱에서 유효 출력이 나왔다. 20 ms 초과 0회였다. 실제 조향 변화율 p95는 약 3.61°/s로 PP의 6.01–6.30°/s보다 작았으며, 횡 jerk p95는 2.32 m/s³였다. 공통 station의 중앙 속도 차는 첫 PP 대비 약 0.043 km/h였다. 다음 조향 설정은 실제 path error와 부드러움을 함께 비교한다.
 
+### 41 km/h 좌측 차로 변경 반복과 설정 동결
+
+횡속도 추정을 수정한 동일 빌드에서 선형 가중치 2.5와 Pacejka 가중치 0.9를 각각 세 번 주행했다. 두 후보 모두 무충돌·무이탈 완주와 Park를 확인했다. 세 번의 PP를 포함해 모든 주행을 동일한 403개 station에서 채점했다. PP 대비 추종 RMS 중앙 개선율은 선형 30.18%, Pacejka 42.10%였다. 조향 변화율과 횡 jerk는 모든 PP 대응에서 줄었고, 속도 RMS의 최대 증가는 각각 0.95%와 3.63%였다.
+
+| 설정 | 횡오차 RMS 중앙값 | 유효 출력 | 가장 큰 반복별 발행 p99 | 20 ms 초과 |
+| --- | ---: | ---: | ---: | ---: |
+| PP | 3.65 cm | — | — | — |
+| [선형 MPC](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_linear_kc922_trial.yaml) | 2.53 cm | 2,664 / 2,664 | 0.343 ms | 0 |
+| [Pacejka MPC](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_pacejka_kc922_trial.yaml) | 2.12 cm | 2,669 / 2,669 | 0.754 ms | 0 |
+
+Pacejka는 선형 대비 횡오차 RMS 중앙 개선율 15.58%였고, 대응 순서별로 5.30%, 20.38%, 15.58%였다. 중앙 절대 이득 3.94 mm와 선형 반복 변동폭 3.58 mm의 차이는 0.37 mm다. 이 차로 변경의 결과로 동결 설정을 선정했다. 같은 포장 복도의 우측 차로 변경 `kc923`은 별도 참조, 시나리오, 네이티브 위치 확인 사진 7개와 함께 시험에 배정했다.
+
+세 모델의 signed error와 반복 범위 그림은 `artifacts/evaluation/mpc_pacejka_native_replay_20261210/live_resolution/kc922_three_model_repeat_comparison.png`에 있다. 횡오차·조향·jerk 및 주기 판정에 사용한 모든 원본 값은 같은 경로의 `kc922_repeat_audit.json`에 있다.
+
 원본·설정·점수는 `artifacts/evaluation/mpc_r12_native_trials_20261210/`와 `artifacts/evaluation/mpc_pacejka_native_replay_20261210/live_resolution/`에 있다. [비선형 계측·적합](19-pacejka-identification.md)
