@@ -28,7 +28,7 @@ TIMING_FIELDS = (
     "release_lateness_ms", "tick_compute_ms", "release_to_command_ms",
     "solver_ms", "iterations", "controller_valid", "deadline_miss",
     "state_age_ms", "trajectory_age_ms", "qp_update_ms", "core_total_ms",
-    "control_variables",
+    "control_variables", "qp_step_fraction",
 )
 BLOCKED_OUTPUTS = {"/ctrl_cmd", "/control/command/steering"}
 
@@ -116,6 +116,17 @@ def stats(values):
     }
 
 
+def qp_step_category(row):
+    fraction = row.get("qp_step_fraction")
+    if fraction is None:
+        return "unavailable"
+    if fraction == 1.0:
+        return "full"
+    if fraction == 0.0:
+        return "anchor_only"
+    return "backtracked"
+
+
 class Collector:
     def __init__(self, output, warmup_s):
         import rospy
@@ -143,7 +154,8 @@ class Collector:
         ros_ns = self.rospy.Time.now().to_nsec()
         receive_ns = time.monotonic_ns()
         with self.lock:
-            if len(msg.data) < 9 or any(msg.data[i] not in (0.0, 1.0) for i in (5, 6)):
+            if (len(msg.data) < 9 or any(msg.data[i] not in (0.0, 1.0) for i in (5, 6))
+                    or (len(msg.data) >= len(TIMING_FIELDS) and not 0.0 <= msg.data[12] <= 1.0)):
                 self.malformed += 1
                 return
             if ros_ns and self.first_ros_ns is None:
@@ -189,6 +201,10 @@ class Collector:
             valid = [row for row in measured if row["controller_valid"] == 1.0]
             total = len(measured)
             publish = stats(row.get("release_to_command_ms") for row in valid)
+            publish_by_qp_step = {}
+            for row in valid:
+                publish_by_qp_step.setdefault(qp_step_category(row), []).append(
+                    row.get("release_to_command_ms"))
             deadline_misses = sum(row["deadline_miss"] == 1.0 for row in measured)
             valid_span_ns = valid[-1]["receive_monotonic_ns"] - valid[0]["receive_monotonic_ns"] if valid else 0
             return {
@@ -197,6 +213,10 @@ class Collector:
                 "deadline_misses": deadline_misses, "malformed_messages": self.malformed,
                 "release_lateness_ms": stats(row.get("release_lateness_ms") for row in measured),
                 "release_to_valid_command_ms": publish,
+                "valid_qp_step_counts": {group: len(samples) for group, samples in publish_by_qp_step.items()},
+                "release_to_valid_command_ms_by_qp_step": {
+                    group: stats(samples) for group, samples in publish_by_qp_step.items()
+                },
                 "core_timing_on_valid_commands": {
                     field: stats(row.get(field) for row in valid)
                     for field in ("solver_ms", "qp_update_ms", "core_total_ms", "iterations")

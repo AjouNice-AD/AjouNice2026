@@ -82,7 +82,7 @@ public:
       shadow_ ? "shadow/failure_reason" : failure_topic_, 1);
     target_pub_ = output.advertise<geometry_msgs::PoseStamped>(
       shadow_ ? "shadow/target_point" : target_topic_, 1);
-    timing_message_.data.resize(12);
+    timing_message_.data.resize(13);
     timing_pub_ = private_nh_.advertise<std_msgs::Float64MultiArray>("debug/timing", 10);
     status_pub_ = private_nh_.advertise<std_msgs::String>("debug/solver_status", 10);
     model_pub_ = private_nh_.advertise<std_msgs::String>("debug/active_model", 10);
@@ -469,7 +469,7 @@ private:
       release_lateness_ms, compute_ms, release_to_command_ms, result.solver_ms,
       static_cast<double>(result.iterations), result.valid ? 1.0 : 0.0,
       deadline_miss ? 1.0 : 0.0, state_age_ms, trajectory_age_ms, result.update_ms,
-      result.total_ms, static_cast<double>(result.control_variables)};
+      result.total_ms, static_cast<double>(result.control_variables), result.qp_step_fraction};
     timing_pub_.publish(timing_message_);
 
     std_msgs::String text;

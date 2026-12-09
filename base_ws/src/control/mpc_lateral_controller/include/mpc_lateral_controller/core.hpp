@@ -90,6 +90,7 @@ struct Result
   double solver_ms{0.0};
   double update_ms{0.0};
   double total_ms{0.0};
+  double qp_step_fraction{0.0};  // Fraction of the QP update applied on a valid tick.
   int iterations{0};
   int control_variables{0};
   std::string failure_reason;

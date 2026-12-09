@@ -255,6 +255,7 @@ TEST(MpcCore, UsesPacejkaWithActuatorAndLeavesLowSpeedToKinematic)
     const auto output = controller.step(path, state, 0.02, 0.06);
     ASSERT_TRUE(output.valid) << output.failure_reason;
     EXPECT_EQ(output.active_model, "dynamic_pacejka");
+    EXPECT_DOUBLE_EQ(output.qp_step_fraction, 1.0);
     EXPECT_LT(output.steering_rad, 0.0);
     EXPECT_LE(std::abs(output.steering_rad - previous), 0.02 * settings.max_steer_rate_radps);
     previous = output.steering_rad;
@@ -268,7 +269,7 @@ TEST(MpcCore, UsesPacejkaWithActuatorAndLeavesLowSpeedToKinematic)
   EXPECT_EQ(slow.active_model, "kinematic");
 }
 
-TEST(MpcCore, PacejkaRejectsUnsupportedSpeedStateSlipAndProposedCommand)
+TEST(MpcCore, PacejkaRejectsUnsupportedSpeedStateAndInitialSlip)
 {
   auto settings = synthetic_pacejka_settings();
   Controller controller(settings);
@@ -289,15 +290,56 @@ TEST(MpcCore, PacejkaRejectsUnsupportedSpeedStateSlipAndProposedCommand)
   output = controller.step(path, state, 0.02, 0.06);
   EXPECT_FALSE(output.valid);
   EXPECT_EQ(output.failure_reason, "pacejka_nominal_outside_support");
+  EXPECT_TRUE(output.solver_status.empty());
+}
 
+TEST(MpcCore, PacejkaBacktracksToASupportedSteeringSequence)
+{
+  auto settings = synthetic_pacejka_settings();
   settings.front_pacejka.min_slip_rad = -0.004;
   settings.front_pacejka.max_slip_rad = 0.004;
-  Controller narrow(settings);
-  state.y = 0.8;
-  state.vy = 0.0;
-  output = narrow.step(path, state, 0.02, 0.06);
-  EXPECT_FALSE(output.valid);
-  EXPECT_EQ(output.failure_reason, "pacejka_solution_outside_support");
+  settings.max_steer_rad = 0.020;
+  settings.max_steer_rate_radps = 0.20;
+  settings.fine_steering_steps = 5;
+  settings.tail_block_steps = 3;
+  Controller controller(settings);
+  const auto path = straight_reference();
+  VehicleState state{5.0, 0.8, 0.0, 8.0, 0.0, 0.0};
+  double previous = 0.0;
+  for (int tick = 0; tick < 5; ++tick) {
+    const auto output = controller.step(path, state, 0.02, 0.06);
+    ASSERT_TRUE(output.valid) << output.failure_reason;
+    EXPECT_EQ(output.solver_status, "solved");
+    if (tick == 0) {
+      EXPECT_GT(output.qp_step_fraction, 0.0);
+      EXPECT_LT(output.qp_step_fraction, 1.0);
+      EXPECT_LT(output.steering_rad, 0.0);
+    }
+    EXPECT_LE(std::abs(output.steering_rad), settings.max_steer_rad);
+    EXPECT_LE(output.steering_rad, previous + 0.02 * settings.max_steer_rate_radps);
+    EXPECT_GE(output.steering_rad, previous - 0.02 * settings.max_steer_rate_radps);
+    previous = output.steering_rad;
+    state.x += state.vx * 0.02;
+  }
+}
+
+TEST(MpcCore, PacejkaReportsAnUnchangedAnchorWhenNoPositiveStepIsSupported)
+{
+  auto settings = synthetic_pacejka_settings();
+  settings.front_pacejka.min_slip_rad = -1e-10;
+  settings.front_pacejka.max_slip_rad = 1e-10;
+  Controller controller(settings);
+  const VehicleState state{5.0, 0.8, 0.0, 8.0, 0.0, 0.0};
+  const auto path = straight_reference();
+  const auto output = controller.step(path, state, 0.02, 0.06);
+  ASSERT_TRUE(output.valid) << output.failure_reason;
+  EXPECT_EQ(output.solver_status, "solved");
+  EXPECT_DOUBLE_EQ(output.qp_step_fraction, 0.0);
+  EXPECT_DOUBLE_EQ(output.steering_rad, 0.0);
+
+  const auto expired = controller.step(path, state, 0.02, 1e-15);
+  EXPECT_FALSE(expired.valid);
+  EXPECT_EQ(expired.failure_reason, "assembly_deadline");
 }
 
 TEST(MpcCore, ReducesStraightLineOffsetInAClosedLoopKinematicPlant)

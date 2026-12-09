@@ -765,7 +765,7 @@ public:
     moves_(independentMoves(s_)), qp_(s_, moves_),
     sensitivity_(kStateSize, moves_), sensitivity_next_(kStateSize, moves_),
     hessian_(moves_, moves_), linear_(moves_), delayed_weights_(moves_),
-    warm_(moves_), prior_(s_.horizon_steps)
+    warm_(moves_), command_(moves_), trial_(moves_), prior_(s_.horizon_steps)
   {
     if (s_.model == "dynamic_pacejka" || s_.model == "dynamic_lut") {
       nonlinear_.emplace(s_);
@@ -911,23 +911,34 @@ public:
     if (!solution) {
       return end();
     }
-    const double steering = std::clamp(
-      solution[0], std::max(-s_.max_steer_rad, previous_command_ - first_change),
-      std::min(s_.max_steer_rad, previous_command_ + first_change));
-    if (use_nonlinear && !checkNonlinearSolution(initial, solution, steering)) {
-      result.failure_reason = failures.solution;
-      return end();
+    command_ = Eigen::Map<const Eigen::Matrix<c_float, Eigen::Dynamic, 1>>(
+      solution, moves_).cast<double>();
+    if (use_nonlinear && pacejka) {
+      // Remove OSQP's angle/rate feasibility tolerance from the applied Pacejka sequence.
+      boundSequence(command_, first_change, next_change);
+    } else {
+      command_[0] = boundSteering(command_[0], previous_command_, first_change);
+    }
+    double qp_step_fraction = 1.0;
+    if (use_nonlinear && !checkNonlinearSolution(initial, command_, start, budget)) {
+      if (!pacejka || !backtrackPacejka(
+          initial, first_change, next_change, start, budget, qp_step_fraction))
+      {
+        result.failure_reason = pacejka && elapsedSeconds(start) >= budget ?
+          "solver_deadline" : failures.solution;
+        return end();
+      }
     }
     if (elapsedSeconds(start) >= budget) {
       result.failure_reason = "solver_deadline";
       return end();
     }
 
-    result.steering_rad = steering;
+    result.steering_rad = command_[0];
+    result.qp_step_fraction = qp_step_fraction;
     for (int step = 0; step < s_.horizon_steps; ++step) {
-      prior_[step] = solution[first_steps_[step]];
+      prior_[step] = command_[first_steps_[step]];
     }
-    prior_[0] = result.steering_rad;
     previous_command_ = result.steering_rad;
     commands_.push_back({time_, previous_command_});
     previous_front_ = path_.front();
@@ -1039,12 +1050,18 @@ private:
 
   // Re-roll the proposed sequence before publication. The QP linearization can
   // otherwise predict a supported slip even when the nonlinear rollout leaves it.
-  bool checkNonlinearSolution(ModelVector state, const c_float * solution, const double steering)
+  bool checkNonlinearSolution(
+    ModelVector state, const Eigen::VectorXd & sequence, const Clock::time_point start,
+    const double budget)
   {
+    const bool watch_deadline = s_.model == "dynamic_pacejka";
     for (int k = 0; k < s_.horizon_steps; ++k) {
-      double control = delayedCommand(k) + delayed_weights_[0] * steering;
+      if (watch_deadline && elapsedSeconds(start) >= budget) {
+        return false;
+      }
+      double control = delayedCommand(k) + delayed_weights_[0] * sequence[0];
       for (int move = 1; move < moves_; ++move) {
-        control += delayed_weights_[move] * solution[move];
+        control += delayed_weights_[move] * sequence[move];
       }
       RolloutStep next;
       if (!nonlinear_->step(preview_[k], state, control, next)) {
@@ -1052,6 +1069,60 @@ private:
       }
       state = next.state;
     }
+    return true;
+  }
+
+  double boundSteering(const double guess, const double last, const double change) const
+  {
+    return std::clamp(
+      guess, std::max(-s_.max_steer_rad, last - change), std::min(s_.max_steer_rad, last + change));
+  }
+
+  void boundSequence(
+    Eigen::VectorXd & sequence, const double first_change, const double next_change) const
+  {
+    double last = previous_command_;
+    for (int move = 0; move < moves_; ++move) {
+      sequence[move] = boundSteering(sequence[move], last, move == 0 ? first_change : next_change);
+      last = sequence[move];
+    }
+  }
+
+  bool backtrackPacejka(
+    const ModelVector & initial, const double first_change, const double next_change,
+    const Clock::time_point start, const double budget, double & qp_step_fraction)
+  {
+    // The anchor used for linearization must itself be admissible, without projection.
+    double last = previous_command_;
+    for (int move = 0; move < moves_; ++move) {
+      const double change = move == 0 ? first_change : next_change;
+      if (!std::isfinite(warm_[move]) || warm_[move] != boundSteering(warm_[move], last, change)) {
+        return false;
+      }
+      last = warm_[move];
+    }
+    if (!checkNonlinearSolution(initial, warm_, start, budget)) {
+      return false;
+    }
+
+    constexpr int max_attempts = 8;
+    double fraction = 0.5;
+    for (int attempt = 0; attempt < max_attempts && elapsedSeconds(start) < budget; ++attempt) {
+      trial_ = warm_ + fraction * (command_ - warm_);
+      // The constraints are convex. Reapply the bounds for floating-point roundoff.
+      boundSequence(trial_, first_change, next_change);
+      if (checkNonlinearSolution(initial, trial_, start, budget)) {
+        command_.swap(trial_);
+        qp_step_fraction = fraction;
+        return true;
+      }
+      fraction *= 0.5;
+    }
+    if (elapsedSeconds(start) >= budget) {
+      return false;
+    }
+    command_ = warm_;
+    qp_step_fraction = 0.0;
     return true;
   }
 
@@ -1157,9 +1228,7 @@ private:
         guess = prior_[before] + (shifted - before) * (prior_[after] - prior_[before]);
       }
       const double change = (move == 0) ? first_change : next_change;
-      command = std::clamp(
-        guess, std::max(-s_.max_steer_rad, command - change),
-        std::min(s_.max_steer_rad, command + change));
+      command = boundSteering(guess, command, change);
       warm_[move] = command;
       last_move = move;
     }
@@ -1174,7 +1243,7 @@ private:
   QpWorkspace qp_;
   Eigen::Matrix<double, kStateSize, Eigen::Dynamic> sensitivity_, sensitivity_next_;
   Eigen::MatrixXd hessian_;
-  Eigen::VectorXd linear_, delayed_weights_, warm_, prior_;
+  Eigen::VectorXd linear_, delayed_weights_, warm_, command_, trial_, prior_;
   std::deque<Command> commands_;
   double time_{0.0};
   double applied_{0.0};
