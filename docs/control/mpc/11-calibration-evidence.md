@@ -23,3 +23,18 @@
 타이어 횡력 기반으로 구한 축 강성은 유효 계수와 차이가 컸고, 조향 시각을 ±20 ms 이동하면 `I_z`는 약 **7,178–11,918 kg·m²**로 변했다. 따라서 이 값은 해당 기록의 움직임을 설명하는 후보 모델에 사용한다. 다이나믹 기본 진입 속도 후보는 6 m/s이며, 실제 제어 입력 조건에서 오차와 안정성의 개선을 확인할 때까지 키네마틱으로 첫 MORAI 시험을 준비한다.
 
 별도 합성 코너의 공통 차량 모델에서는 lag를 넣은 K24/K30/K40 및 20변수 blocking의 추종 차이가 작았다. 긴 horizon의 유효성, 동역학 모드의 개선 및 최종 조향 가중치는 같은 시작·속도·참조로 얻는 MORAI 폐루프로 결정한다.
+
+## 식별 재현
+
+ROS Noetic의 `rosbag`과 같은 Python 환경의 NumPy·SciPy를 사용한다. 아래의 세 변수에 종료된 `wave_clean_01/03/05`의 bag 경로를 각각 지정한다. 기본 하중은 위 표의 앞축 합계 8,109 N과 뒤축 합계 10,589 N이다. 새로운 정차 계측값을 쓰려면 `--front-axle-load-n`과 `--rear-axle-load-n`을 함께 넘긴다.
+
+```bash
+source /opt/ros/noetic/setup.bash
+PYTHONNOUSERSITE=1 OPENBLAS_NUM_THREADS=1 python3 \
+  base_ws/src/control/mpc_lateral_controller/scripts/identify_vehicle.py \
+  --train-bag "$SEALED_PP_01" --train-bag "$SEALED_PP_03" \
+  --holdout-bag "$SEALED_PP_05" \
+  --output-dir "artifacts/evaluation/mpc_fit_repro_$(date +%Y%m%d_%H%M%S)"
+```
+
+`inputs.json`은 bag, 토픽별 유효 메시지 수와 주행 분할을 남긴다. `fit.json`에서 조향 응답과 위치 기준의 검증값을, `dynamic_fit.json`에서 분리 주행의 예측 오차와 시각 민감도를 확인한다. 원본은 읽기 전용으로 열며 재현 산출물에는 보간 전 토픽 CSV도 포함된다.
