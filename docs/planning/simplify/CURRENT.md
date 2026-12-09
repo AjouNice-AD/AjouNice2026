@@ -69,3 +69,10 @@ ObstacleSlowDown·ObstacleStop의 포팅 당시 단독 launch와 테스트까지
 03·04에서 기준판에 없던 ROS 오류 유형은 없었다. 01의 오류를 분리해 동일 실패 bag의 46초 분량을 삭제 전·후 설치본의 Elastic Band와 Path Optimizer에 재생했다. 두 설치본의 실행 파일 경로를 각각 확인했고, 두 재생 모두 궤적 458개 중 전체 속도 0인 궤적 251개와 `Invalid MPT QP bounds` 1,773건을 재현했다. 이 비교는 해당 오류와 정지 궤적이 삭제 전 경로 단계에서도 발생함을 보여 준다. NPC 접촉 자체를 폐루프로 재현하는 검사는 아니다.
 
 대회 프로필과 029 검증 범위에서 삭제를 채택한다. 전체 결과는 첫 실행 폴더의 `results.json`, 설치 감사와 런타임은 `structural_verification.json`, `live_mvp_loaded_libraries.txt`, 오류 재생 비교는 `qp_replay/comparison.json`에 있다.
+
+
+## 다음 삭제 후보
+
+대회 launch의 노드·파라미터와 029의 실제 ROS 파라미터 네 건을 대조했다. 단독 `autoware_path_sampler`는 대회 노드 목록에 없으며 설치본 역의존성도 발견되지 않았다. 이름이 비슷한 BPP `SamplingPlanner` 매니저는 초기화되지만 현재 어느 BPP 슬롯에도 연결되지 않는다. 보관 bag 1,158개 가운데 BPP 매니저 토픽이 있는 네 건을 열어 계획 요인, 후보 경로, 참조 경로가 모두 비어 있음을 확인했다. 초기화와 디버그 출력은 관측되므로 다음 검증에서 매니저 미로드 시 BPP 출력과 소비처를 확인한다.
+
+먼저 독립 `ObstacleSlowDown`과 단독 `autoware_path_sampler`를 각각 검증하고, 이후 BPP `SamplingPlanner`를 검토한다. Validator Intersection/Rear Checker는 대회에서 클래스가 선택되지 않아도 공용 launch가 각 패키지의 YAML을 직접 읽고 후보 실행기가 두 클래스를 사용하는 만큼 별도 후보로 둔다. bag 조사 증거는 `planner_logs/analysis/planning_simplify_candidate_audit_20261209/`에 있다.
