@@ -26,12 +26,31 @@ D58 조향 변화율이 커진 순간에는 동역학 모델에 필요한 횡속
 
 | 설정 | 횡오차 RMS 중앙값 | 유효 출력 | 가장 큰 반복별 발행 p99 | 20 ms 초과 |
 | --- | ---: | ---: | ---: | ---: |
-| PP | 3.65 cm | — | — | — |
+| PP | 3.66 cm | — | — | — |
 | [선형 MPC](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_linear_kc922_trial.yaml) | 2.53 cm | 2,664 / 2,664 | 0.343 ms | 0 |
 | [Pacejka MPC](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_pacejka_kc922_trial.yaml) | 2.12 cm | 2,669 / 2,669 | 0.754 ms | 0 |
 
-Pacejka는 선형 대비 횡오차 RMS 중앙 개선율 15.58%였고, 대응 순서별로 5.30%, 20.38%, 15.58%였다. 중앙 절대 이득 3.94 mm와 선형 반복 변동폭 3.58 mm의 차이는 0.37 mm다. 이 차로 변경의 결과로 동결 설정을 선정했다. 같은 포장 복도의 우측 차로 변경 `kc923`은 별도 참조, 시나리오, 네이티브 위치 확인 사진 7개와 함께 시험에 배정했다.
+Pacejka는 선형 대비 횡오차 RMS 중앙 개선율 15.58%였고, 대응 순서별로 5.30%, 20.38%, 15.58%였다. 중앙 절대 이득 3.94 mm와 선형 반복 변동폭 3.58 mm의 차이는 0.37 mm다. 이 차로 변경의 결과로 두 설정을 동결했다.
 
 세 모델의 signed error와 반복 범위 그림은 `artifacts/evaluation/mpc_pacejka_native_replay_20261210/live_resolution/kc922_three_model_repeat_comparison.png`에 있다. 횡오차·조향·jerk 및 주기 판정에 사용한 모든 원본 값은 같은 경로의 `kc922_repeat_audit.json`에 있다.
+
+### 별도 우측 차로 변경 시험
+
+튜닝에 사용하지 않은 `kc923` 우측 차로 변경에서 고정한 두 설정과 PP를 각각 세 번 주행했다. 같은 포장 복도 안에서 좌측과 시작 차로·변경 방향·참조와 시나리오가 다르다. 정차 노면 사진 7개로 실제 포장면을 확인하고, PP·선형·Pacejka의 실행 순서를 반복마다 바꿨다.
+
+| 공통 station의 횡오차 RMS | PP | 선형 | Pacejka |
+| --- | ---: | ---: | ---: |
+| 1회 | 3.838 cm | 2.361 cm | 2.012 cm |
+| 2회 | 3.858 cm | 2.687 cm | 2.181 cm |
+| 3회 | 3.583 cm | 2.192 cm | 1.981 cm |
+| PP 대비 대응 비교 중앙 개선율 | — | 38.49% | 44.70% |
+
+두 후보 모두 세 반복에서 충돌·외곽 이탈 없이 완주해 Park를 확인했다. 유효 조향 누락과 20 ms 초과는 없었다. 최악 반복의 발행 p99는 선형 0.373 ms, Pacejka 0.768 ms였다. 조향 변화율과 횡 jerk가 모두 줄었고 속도 RMS의 최대 증가는 각각 3.07%와 2.20%였다. Pacejka의 선형 대비 순번별 개선율은 14.79%, 18.85%, 9.60%였다. 설정별 차이가 있는 두 후보를 비교한 결과다. 원본은 `artifacts/evaluation/mpc_kcity_right_holdout_20261210/kc923-41/active_mfjzeyg5/`에 있다.
+
+### 선형 MPC 대회 풀스택 `005`
+
+Smooth 측위·플래닝·종방향 PI를 유지하고 선형 MPC 가중치 6, yaw 필터 0 s로 동일 장면에 재진입했다. Route A→B, 무충돌, 결승선 및 Park를 확인했다. 실제 조향 진동으로 인한 중단은 없었다. 40–65 km/h에서 실제 타이어각 변화율 p95는 PP 6.59→선형 4.51°/s였다. 이동 중 제어 8,919틱에서 무효 출력과 20 ms 초과가 각각 0회였고 발행 p99는 0.513 ms였다.
+
+각 run이 받은 온라인 궤적을 기준으로는 횡오차 RMS 17.28→24.26 cm, 헤딩 p95 3.12→5.61°였다. 같은 속도로 통과한 두 최대 오차 코너의 공간 단면에서 차량 경로가 실제로 더 오른쪽으로 쏠렸으며, 공통 궤적 변화만으로 차이를 설명하기 어려웠다. 20–40 km/h 코너 진입 응답을 개선하기 위해 실제 속도로 조향 변화율 가중치를 연속 조절하는 옵션을 추가했다. 입력 배열이 없으면 기존 가중치를 쓴다. 이 옵션의 폐루프 결과는 따로 기록한다. 원본은 `artifacts/evaluation/mpc_fullstack_r6_005_supervisor_20261210/active_005_icaj6lu4/`에 있다.
 
 원본·설정·점수는 `artifacts/evaluation/mpc_r12_native_trials_20261210/`와 `artifacts/evaluation/mpc_pacejka_native_replay_20261210/live_resolution/`에 있다. [비선형 계측·적합](19-pacejka-identification.md)

@@ -72,6 +72,8 @@ struct Settings
   double weight_heading{2.0};
   double weight_steer{0.10};
   double weight_steer_rate{0.03};
+  std::vector<double> steer_rate_weight_speed_mps;
+  std::vector<double> steer_rate_weight_values;
   double weight_terminal{2.0};
   double solver_eps_abs{1e-5};
   double solver_eps_rel{1e-5};

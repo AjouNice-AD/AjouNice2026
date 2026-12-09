@@ -180,6 +180,8 @@ private:
     param("mpc/weight_heading", settings_.weight_heading);
     param("mpc/weight_steer", settings_.weight_steer);
     param("mpc/weight_steer_rate", settings_.weight_steer_rate);
+    param("mpc/steer_rate_weight_schedule/speed_mps", settings_.steer_rate_weight_speed_mps);
+    param("mpc/steer_rate_weight_schedule/weights", settings_.steer_rate_weight_values);
     param("mpc/weight_terminal", settings_.weight_terminal);
     param("mpc/solver_eps_abs", settings_.solver_eps_abs);
     param("mpc/solver_eps_rel", settings_.solver_eps_rel);

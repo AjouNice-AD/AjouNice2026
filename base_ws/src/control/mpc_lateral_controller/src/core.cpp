@@ -85,6 +85,17 @@ void validateSettings(const Settings & s)
     throw std::invalid_argument("invalid MPC horizon, steering limits, weights or solver settings");
   }
 
+  const auto & speeds = s.steer_rate_weight_speed_mps;
+  const auto & weights = s.steer_rate_weight_values;
+  if (speeds.size() != weights.size() || speeds.size() == 1 ||
+    !std::all_of(speeds.begin(), speeds.end(), nonnegative) ||
+    !std::all_of(weights.begin(), weights.end(), nonnegative) ||
+    std::adjacent_find(speeds.begin(), speeds.end(), [](double a, double b) {return a >= b;}) !=
+    speeds.end())
+  {
+    throw std::invalid_argument("steering rate weight schedule requires ordered speeds and matching weights");
+  }
+
   const bool pacejka = s.model == "dynamic_pacejka";
   if (s.model != "kinematic" && s.model != "dynamic" && s.model != "dynamic_lut" && !pacejka) {
     throw std::invalid_argument(
@@ -111,6 +122,28 @@ void validateSettings(const Settings & s)
     throw std::invalid_argument(
             "Pacejka MPC requires a calibrated speed interval covering its entry hysteresis");
   }
+}
+
+double steerRateWeight(const Settings & settings, double vx)
+{
+  const auto & speeds = settings.steer_rate_weight_speed_mps;
+  const auto & weights = settings.steer_rate_weight_values;
+  if (speeds.empty()) {
+    return settings.weight_steer_rate;
+  }
+
+  const double speed = std::abs(vx);
+  const auto upper = std::lower_bound(speeds.begin(), speeds.end(), speed);
+  if (upper == speeds.begin()) {
+    return weights.front();
+  }
+  if (upper == speeds.end()) {
+    return weights.back();
+  }
+  const auto hi = upper - speeds.begin();
+  const auto lo = hi - 1;
+  const double fraction = (speed - speeds[lo]) / (speeds[hi] - speeds[lo]);
+  return (1.0 - fraction) * weights[lo] + fraction * weights[hi];
 }
 
 struct PathPoint
@@ -896,7 +929,7 @@ public:
     initial(kAppliedSteering) = applied_;
 
     prepareWarmStart(tick_dt, first_change, next_change, dynamic == dynamic_active_);
-    if (!buildCost(initial, projection.direction, dynamic, use_nonlinear)) {
+    if (!buildCost(initial, projection.direction, dynamic, use_nonlinear, steerRateWeight(s_, state.vx))) {
       result.failure_reason = use_nonlinear ? failures.nominal : "nonfinite_mpc_matrices";
       return end();
     }
@@ -1147,7 +1180,8 @@ private:
     return output;
   }
 
-  bool buildCost(ModelVector base, const int direction, const bool dynamic, const bool use_nonlinear)
+  bool buildCost(ModelVector base, const int direction, const bool dynamic, const bool use_nonlinear,
+    const double steer_rate_weight)
   {
     const double dt = s_.prediction_dt_s;
     ModelVector nominal = base;
@@ -1187,7 +1221,7 @@ private:
 
     for (int move = 0; move < moves_; ++move) {
       const double duration = (move == 0) ? s_.control_dt_s : dt;
-      const double rate_weight = 2.0 * s_.weight_steer_rate / duration;
+      const double rate_weight = 2.0 * steer_rate_weight / duration;
       hessian_(move, move) += rate_weight;
       if (move == 0) {
         linear_[move] -= rate_weight * previous_command_;

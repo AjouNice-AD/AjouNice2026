@@ -90,6 +90,33 @@ TEST(MpcCore, KeepsThePreviewWhileReducingTheNumberOfSteeringVariables)
   EXPECT_NEAR(output.steering_rad, 0.0, 1e-4);
 }
 
+TEST(MpcCore, InterpolatesTheSteeringRateCostWithoutChangingTheSolverConstraints)
+{
+  Settings schedule;
+  schedule.steer_rate_weight_speed_mps = {7.0, 11.0};
+  schedule.steer_rate_weight_values = {0.1, 6.1};
+  const double speeds[] = {5.0, 7.0, 9.0, 11.0, 13.0};
+  const double weights[] = {0.1, 0.1, 3.1, 6.1, 6.1};
+  for (int i = 0; i < 5; ++i) {
+    Settings fixed;
+    fixed.weight_steer_rate = weights[i];
+    Controller baseline(fixed);
+    Controller candidate(schedule);
+    const auto path = straight_reference(speeds[i]);
+    const VehicleState state{5.0, 0.25, 0.0, speeds[i], 0.0, 0.0};
+    const auto expected = baseline.step(path, state, 0.02, 0.06);
+    const auto scheduled = candidate.step(path, state, 0.02, 0.06);
+    ASSERT_TRUE(expected.valid) << expected.failure_reason;
+    ASSERT_TRUE(scheduled.valid) << scheduled.failure_reason;
+    EXPECT_NEAR(expected.steering_rad, scheduled.steering_rad, fixed.solver_eps_abs);
+  }
+
+  schedule.steer_rate_weight_speed_mps = {9.0, 8.0};
+  EXPECT_THROW(Controller{schedule}, std::invalid_argument);
+  schedule.steer_rate_weight_speed_mps = {7.0, 8.0, 9.0};
+  EXPECT_THROW(Controller{schedule}, std::invalid_argument);
+}
+
 TEST(MpcCore, UsesDynamicStatesOnlyWhereTheyAreAvailable)
 {
   Settings settings;
