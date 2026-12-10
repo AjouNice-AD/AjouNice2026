@@ -124,6 +124,37 @@ TEST(MpcCore, KeepsThePreviewWhileReducingTheNumberOfSteeringVariables)
   EXPECT_NEAR(output.steering_rad, 0.0, 1e-4);
 }
 
+TEST(MpcCore, UsesCalibratedYawArmsInTheLinearBicycle)
+{
+  constexpr double radius = 35.0;
+  constexpr double speed = 14.5;
+  std::vector<ReferencePoint> path;
+  for (int i = 0; i <= 120; ++i) {
+    const double angle = i * 0.01;
+    path.push_back({radius * std::sin(angle), radius * (1.0 - std::cos(angle)), angle, speed});
+  }
+  const auto & pose = path[20];
+  const VehicleState state{pose.x, pose.y, 0.20, speed, 0.0, speed / radius, true};
+  auto settings = synthetic_lut_settings();
+  settings.model = "dynamic";
+  settings.max_steer_rate_radps = 20.0;
+  settings.weight_steer = 2.0;
+  settings.weight_lateral = 0.0001;
+  settings.weight_heading = 0.0001;
+  settings.weight_terminal = 0.0001;
+  settings.weight_steer_rate = 0.0001;
+  const auto original = Controller(settings).step(path, state, 0.02, 0.06);
+  settings.linear_body_yaw_moment_offset_m = -0.84;
+  const auto calibrated = Controller(settings).step(path, state, 0.02, 0.06);
+  ASSERT_TRUE(original.valid) << original.failure_reason;
+  ASSERT_TRUE(calibrated.valid) << calibrated.failure_reason;
+  EXPECT_EQ(calibrated.active_model, "dynamic");
+  EXPECT_GT(calibrated.steering_rad, original.steering_rad);
+
+  settings.linear_body_yaw_moment_offset_m = -settings.lf_m;
+  EXPECT_THROW(Controller{settings}, std::invalid_argument);
+}
+
 TEST(MpcCore, WeightsTheSignedFrontBumperErrorWhenEnabled)
 {
   Settings settings;

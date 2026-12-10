@@ -142,6 +142,13 @@ void validateSettings(const Settings & s)
   {
     throw std::invalid_argument("Pacejka body yaw moment offset must be finite and inside the axle span");
   }
+  if (s.model == "dynamic" &&
+    (!std::isfinite(s.linear_body_yaw_moment_offset_m) ||
+    s.linear_body_yaw_moment_offset_m <= -s.lf_m ||
+    s.linear_body_yaw_moment_offset_m >= s.lr_m))
+  {
+    throw std::invalid_argument("Linear body yaw moment offset must be finite and inside the axle span");
+  }
 }
 
 double steerRateWeight(const Settings & settings, double vx)
@@ -350,20 +357,23 @@ Model makeModel(
   if (dynamic) {
     const double front = s.cf_nprad;
     const double rear = s.cr_nprad;
-    const double moment = s.lr_m * rear - s.lf_m * front;
+    const double offset = s.model == "dynamic" ? s.linear_body_yaw_moment_offset_m : 0.0;
+    const double front_arm = s.lf_m + offset;
+    const double rear_arm = s.lr_m - offset;
+    const double lateral_coupling = s.lr_m * rear - s.lf_m * front;
     model.a(kLateralError, kCgLateralVelocity) = 1.0;
     model.a(kLateralError, kYawRate) = -s.lr_m;
     model.a(kHeadingError, kYawRate) = 1.0;
     model.a(kCgLateralVelocity, kCgLateralVelocity) = -(front + rear) / (s.mass_kg * speed);
-    model.a(kCgLateralVelocity, kYawRate) = moment / (s.mass_kg * speed) - speed;
-    model.a(kYawRate, kCgLateralVelocity) = moment / (s.iz_kgm2 * speed);
+    model.a(kCgLateralVelocity, kYawRate) = lateral_coupling / (s.mass_kg * speed) - speed;
+    model.a(kYawRate, kCgLateralVelocity) = (rear_arm * rear - front_arm * front) / (s.iz_kgm2 * speed);
     model.a(kYawRate, kYawRate) =
-      -(s.lf_m * s.lf_m * front + s.lr_m * s.lr_m * rear) / (s.iz_kgm2 * speed);
+      -(front_arm * s.lf_m * front + rear_arm * s.lr_m * rear) / (s.iz_kgm2 * speed);
     model.b(kCgLateralVelocity) = front / s.mass_kg;
-    model.b(kYawRate) = s.lf_m * front / s.iz_kgm2;
+    model.b(kYawRate) = front_arm * front / s.iz_kgm2;
     model.feedforward = curvature * (
       s.wheelbase_m + s.mass_kg * speed * speed / s.wheelbase_m *
-      (s.lr_m / front - s.lf_m / rear));
+      (rear_arm / front - front_arm / rear));
   } else {
     // Fit forward yaw response to the actual wheel-angle signal without changing vehicle geometry.
     const double curvature_gain = direction > 0 ? s.kinematic_forward_curvature_gain : 1.0;

@@ -233,6 +233,7 @@ private:
     param("vehicle/iz_kgm2", settings_.iz_kgm2);
     param("vehicle/cf_nprad", settings_.cf_nprad);
     param("vehicle/cr_nprad", settings_.cr_nprad);
+    param("vehicle/body_yaw_moment_offset_m", settings_.linear_body_yaw_moment_offset_m);
 
     state_child_frame_ = normalizedFrame(state_child_frame_);
     if (
