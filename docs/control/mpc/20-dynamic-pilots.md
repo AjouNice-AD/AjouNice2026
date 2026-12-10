@@ -202,6 +202,10 @@ Pacejka 설정에서도 같은 저속 가중치와 요율 배율로 `kr082-20`�
 
 원본·설정·점수는 `artifacts/evaluation/mpc_r12_native_trials_20261210/`와 `artifacts/evaluation/mpc_pacejka_native_replay_20261210/live_resolution/`에 있다. [비선형 계측·적합](19-pacejka-identification.md)
 
+### 보관 004 우회전 고정 참조, 목표 55 km/h
+
+보관 004에서 따로 구성한 `old004right55` 참조의 99–125 m 구간에서 PP·선형·Pacejka의 실측 속도 중앙값은 각각 54.67·54.71·54.73 km/h였다. 이 거리 구간에서 각 기록의 GT 표본으로 계산한 횡오차 RMS는 **20.00·7.53·9.56 cm**였다. PP와의 0.25 m 공통점 재채점에서도 선형·Pacejka는 각각 **62.0%·51.1%** 개선됐으며, 비교에 들어간 위치 수는 99·101개였다. 원본과 채점 규칙은 `artifacts/evaluation/mpc_limit_showcase_20261210/full_course/live_candidate_004/v4/kcity_cross_scenario_ay_audit/active_55_jum9ljj2/local_high_g_score.json`에 있다.
+
 ## 632 m 독립 도로, 목표 35 km/h
 
 `kr98351`의 16개 진행 방향을 잇는 632.11 m 참조에서 33개 정차 사진의 포장을 확인했다. 순정 PP, 속도별 조향 가중치가 있는 선형 MPC와 Pacejka를 같은 도로·참조·PI로 각각 완주해 Park했다. 세 주행 모두 충돌 0건이었다. 공통 0.5 m 표본 1,264개 중 1,253개의 실제 속도 차가 2 km/h 이내였다.

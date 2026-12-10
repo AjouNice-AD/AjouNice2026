@@ -34,6 +34,7 @@ TRANSFORM_TIMEOUT_S = 2.0
 POSE_TOLERANCE_M = 0.25
 STATION_SPACING_LIMIT_M = 25.0
 MAX_STOP_SPEED_KPH = 0.05
+MAX_PARK_VERTICAL_SPEED_KPH = 0.18
 
 
 def digest(path):
@@ -196,6 +197,7 @@ def native_park(receive, hold=None, after_stamp=None, target=None, stable_s=0.6)
         last_stamp = stamp
         valid = (state["gear"] == PARK and state["control_mode"] == EXTERNAL_CONTROL
                  and abs(state["speed_kph"]) <= MAX_STOP_SPEED_KPH
+                 and abs(state["velocity_kph"][2]) <= MAX_PARK_VERTICAL_SPEED_KPH
                  and finite_vector(state["position_m"], 3) and finite_vector(state["rpy_deg"], 3))
         if target:
             valid = (valid and math.dist(state["position_m"][:2], target["position_morai_m"][:2]) <= POSE_TOLERANCE_M
@@ -255,6 +257,7 @@ def survey(args, plan, pending):
             vel = state.velocity
             if (state.vehicle_state.gear_mode != PARK
                     or not math.hypot(vel.x, vel.y) <= MAX_STOP_SPEED_KPH / 3.6
+                    or not abs(vel.z) <= MAX_PARK_VERTICAL_SPEED_KPH / 3.6
                     or not math.dist((loc.x, loc.y, loc.z), native["decoded"]["position_m"]) <= 0.35):
                 raise RuntimeError("official Ego does not agree with the stationary native Ego")
             return state

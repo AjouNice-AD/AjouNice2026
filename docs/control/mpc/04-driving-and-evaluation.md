@@ -1,5 +1,7 @@
 # 주행 실험, 튜닝, 완료 기준
 
+이 문서에는 기존 비교 도구와 K-City 평가 기준을 정리했다. 후속 Pacejka의 차량 계측과 한계 기동 비교에는 현행 페이즈별 실행 순서를 적용한다. [Pacejka 횡 MPC 제작 계획](25-pacejka-lateral-mpc-phase-plan.md)
+
 ## 기존 도구와 연결
 
 - 고정 참조 시험은 `trajectory_generator → trajectory_validator → follower`를 사용한다. `trajectory_batch_runner`의 ScenarioLoad, Ego 시작 위치 확인, validator armed, controller 실행, `goal_reached` 확인의 순서를 재사용한다. 현재 manifest는 차로 변경 258행, 회피 105행이다. 먼저 적은 수의 유효한 시나리오를 골라 실험용 manifest를 만든다. [배치 러너](../../../base_ws/src/control/trajectory_batch_runner/README.md) · [차로 변경 manifest](../../../base_ws/src/control/trajectory_batch_runner/manifests/highway_lc_manifest.csv) · [회피 manifest](../../../base_ws/src/control/trajectory_batch_runner/manifests/obstacle_avoidance_manifest.csv)
@@ -8,7 +10,7 @@
 
 ## 실험을 넓히는 순서
 
-지금 확보한 PP 자료에서 첫 좌회전 A와 코스 중반 좌회전 B가 첫 개선 대상이다. 각각 **진입 헤딩 피크부터 출구 횡오차 피크까지** 채점한다. 우회전 C와 약 58–59 km/h 구간 D·E를 방향 및 속도 대비군으로 선정한다. 20/30 km/h 직선·정지는 입출력과 저속 동작을 먼저 확인하는 시험이다. [기준 주행 분석과 관심 구간](07-pp-baseline-corners.md)
+기존 K-City PP 분석에서 첫 좌회전 A와 코스 중반 좌회전 B는 **진입 헤딩 피크부터 출구 횡오차 피크까지** 채점한다. 우회전 C와 약 58–59 km/h 구간 D·E가 방향 및 속도 비교 구간이다. 20/30 km/h 직선·정지는 입출력과 저속 동작을 확인하는 시험이다. [기준 주행 분석과 관심 구간](07-pp-baseline-corners.md)
 
 | 단계 | 주행 구성 | 판정 |
 | --- | --- | --- |
