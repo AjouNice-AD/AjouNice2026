@@ -52,6 +52,7 @@
 | [004 첫 코너와 고속 Pacejka 검증](21-004-pacejka-validation.md) | 같은 속도 거리 비교, 40 ms 제어 검증, C36 재시험, 고속 모델의 적용 범위 |
 | [횡가속 추종 한계 시험](22-lateral-acceleration-limit.md) | 원래 004 설정, 지속 횡가속과 순간 피크, C36과 포장 원선회의 한계 확인 |
 | [Pacejka 횡 MPC 제작 계획](25-pacejka-lateral-mpc-phase-plan.md) | 현행 6개 페이즈, 포장면 시험 설계, 모델과 튜닝의 분리 검증, 한계 주행 비교 |
+| [KIAPI 횡 MPC 폐루프 튜닝](26-kiapi-lateral-mpc-closed-loop.md) | PP와 두 MPC의 좌우 정상 선회, 1.0–1.5초 호라이즌, 조향 변화율과 50 Hz 마감 |
 
 ## 보관 PP 기록과 제원 근거
 
