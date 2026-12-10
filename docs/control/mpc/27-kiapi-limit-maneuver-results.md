@@ -122,6 +122,23 @@ R40→R28의 7.0 m/s² 좌회전에서는 두 MPC가 곡률 전환 전 약 1.17�
 
 ![좌회전 가속 기동의 실측 종횡가속도](figures/kiapi-b60-accel-left-long.svg)
 
+### 선택 설정의 좌우 +0.5 m/s² 가속
+
+종가속 +0.5 m/s²와 횡가속 ±6.0 m/s²의 같은 1.20초 평탄 구간으로 평가했다. 새 우회전의 세 제어기와 좌회전의 r14 Pacejka 재실행 모두 Park까지 완료했다. 좌회전의 PP와 선형은 앞의 실측 원본을 사용했고 ROS 참조 배열이 일치했다. 두 MPC의 동시 유지시간에는 모두 요청 모델의 유효 조향이 대응했다.
+
+| 방향 | 제어기 | 종횡가속 동시 유지 | 횡오차 RMS | 횡 jerk p95 |
+| --- | --- | ---: | ---: | ---: |
+| 좌 | PP | 0.733 s | 0.446 m | 1.343 m/s³ |
+| 좌 | 선형 r09 | 1.133 s | 0.055 m | 1.081 m/s³ |
+| 좌 | Pacejka r14 | 0.666 s | 0.051 m | 1.140 m/s³ |
+| 우 | PP | 0.901 s | 0.353 m | 1.496 m/s³ |
+| 우 | 선형 r09 | 0.769 s | 0.049 m | 1.982 m/s³ |
+| 우 | Pacejka r14 | 0.800 s | 0.105 m | 1.537 m/s³ |
+
+네 MPC 기록의 주행 타이밍 4,099개에서 20 ms 마감 초과는 0건이었다. 원본은 우측 `combined_trials/c60_axp05_long_r_final01_*`, 좌측 r14 `combined_trials/c60_axp05_long_l_final02_dynamic_pacejka/`에 있다.
+
+[좌 궤적 확대](figures/kiapi-b60-accel-left-final-tracking.svg) · [좌 종횡가속](figures/kiapi-b60-accel-left-final.svg) · [우 궤적 확대](figures/kiapi-b60-accel-right-final-tracking.svg) · [우 종횡가속](figures/kiapi-b60-accel-right-final.svg)
+
 ### 우회전 +1.0 m/s² 가속, r09
 
 같은 1.20초 채점 시간으로 새 우회전에서 `ax +1.0`, `ay −6.0 m/s²`를 비교했다. 세 제어기가 경로와 Park를 완료했다. 선형은 요청 모델로 0.732초, PP는 0.500초, Pacejka는 요청 모델로 0.333초를 유지했다. Pacejka는 채점 구간의 조향 송신 62개 모두에서 활성인 채로 횡가속 조건을 놓쳤다.
