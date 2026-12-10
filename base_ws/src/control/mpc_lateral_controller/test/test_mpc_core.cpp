@@ -416,6 +416,33 @@ TEST(MpcCore, PacejkaRejectsUnsupportedSpeedStateAndInitialSlip)
   EXPECT_EQ(output.pacejka_anchor_retry, 0);
 }
 
+TEST(MpcCore, PacejkaReportsLinearSupportFallbackAndReturnsToNonlinearAfterRecovery)
+{
+  auto settings = synthetic_pacejka_settings();
+  settings.cf_nprad = 80000.0;
+  settings.cr_nprad = 80000.0;
+  settings.pacejka_linear_support_fallback = true;
+  Controller controller(settings);
+  const auto path = straight_reference();
+  VehicleState state{5.0, 0.0, 0.0, 8.0, 2.0, 0.0};
+  const auto fallback = controller.step(path, state, 0.02, 0.06);
+  ASSERT_TRUE(fallback.valid) << fallback.failure_reason;
+  EXPECT_EQ(fallback.active_model, "dynamic");
+  EXPECT_LE(std::abs(fallback.steering_rad), 0.02 * settings.max_steer_rate_radps);
+
+  state.vy = 0.0;
+  const auto recovered = controller.step(path, state, 0.02, 0.06);
+  ASSERT_TRUE(recovered.valid) << recovered.failure_reason;
+  EXPECT_EQ(recovered.active_model, "dynamic_pacejka");
+  EXPECT_LE(std::abs(recovered.steering_rad - fallback.steering_rad),
+    0.02 * settings.max_steer_rate_radps);
+
+  state.vy_valid = false;
+  const auto invalid = controller.step(path, state, 0.02, 0.06);
+  EXPECT_FALSE(invalid.valid);
+  EXPECT_EQ(invalid.failure_reason, "pacejka_state_unavailable");
+}
+
 TEST(MpcCore, PacejkaCanRecoverAnUnsupportedFutureWarmStartWithoutRelaxingLimits)
 {
   auto settings = synthetic_pacejka_settings();

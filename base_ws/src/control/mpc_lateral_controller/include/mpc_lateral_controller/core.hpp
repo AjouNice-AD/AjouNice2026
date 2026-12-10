@@ -77,6 +77,8 @@ struct Settings
   double pacejka_min_speed_mps{0.0};
   double pacejka_max_speed_mps{0.0};
   bool pacejka_recover_warm_start{false};
+  bool pacejka_linear_support_fallback{false};
+  double pacejka_weight_steer{0.0};
   double pacejka_max_yaw_bias_radps2{0.0};
   // Adds offset * net lateral tire force to body yaw moment only.
   double pacejka_body_yaw_moment_offset_m{0.0};

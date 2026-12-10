@@ -134,6 +134,9 @@ void validateSettings(const Settings & s)
   if (!std::isfinite(s.pacejka_max_yaw_bias_radps2) || s.pacejka_max_yaw_bias_radps2 < 0.0) {
     throw std::invalid_argument("Pacejka yaw correction limit must be finite and nonnegative");
   }
+  if (!nonnegative(s.pacejka_weight_steer)) {
+    throw std::invalid_argument("Pacejka steering penalty must be finite and nonnegative");
+  }
   if (pacejka &&
     (!std::isfinite(s.pacejka_body_yaw_moment_offset_m) ||
     std::abs(s.pacejka_body_yaw_moment_offset_m) >= s.wheelbase_m ||
@@ -148,6 +151,14 @@ void validateSettings(const Settings & s)
     s.linear_body_yaw_moment_offset_m >= s.lr_m))
   {
     throw std::invalid_argument("Linear body yaw moment offset must be finite and inside the axle span");
+  }
+  if (s.pacejka_linear_support_fallback &&
+    (!pacejka || !positive(s.cf_nprad) || !positive(s.cr_nprad) ||
+    !std::isfinite(s.linear_body_yaw_moment_offset_m) ||
+    s.linear_body_yaw_moment_offset_m <= -s.lf_m ||
+    s.linear_body_yaw_moment_offset_m >= s.lr_m))
+  {
+    throw std::invalid_argument("Pacejka linear fallback requires a calibrated linear bicycle");
   }
 }
 
@@ -357,7 +368,8 @@ Model makeModel(
   if (dynamic) {
     const double front = s.cf_nprad;
     const double rear = s.cr_nprad;
-    const double offset = s.model == "dynamic" ? s.linear_body_yaw_moment_offset_m : 0.0;
+    const double offset = (s.model == "dynamic" || s.pacejka_linear_support_fallback) ?
+      s.linear_body_yaw_moment_offset_m : 0.0;
     const double front_arm = s.lf_m + offset;
     const double rear_arm = s.lr_m - offset;
     const double lateral_coupling = s.lr_m * rear - s.lf_m * front;
@@ -889,6 +901,7 @@ public:
     prior_.setZero();
     has_projection_ = false;
     dynamic_active_ = false;
+    nonlinear_active_ = false;
     yaw_observations_.clear();
     yaw_bias_ = 0.0;
     filtered_yaw_bias_ = 0.0;
@@ -973,7 +986,7 @@ public:
       state.vy_valid && state.vx >= threshold &&
       std::all_of(preview_.begin(), preview_.end(),
         [&](const Preview & value) {return value.speed >= dynamic_min;});
-    const bool use_nonlinear = dynamic && nonlinear_.has_value();
+    bool use_nonlinear = dynamic && nonlinear_.has_value();
     result.active_model = dynamic ? s_.model : "kinematic";
     if (pacejka && s_.pacejka_max_yaw_bias_radps2 > 0.0) {
       updateYawBias(state, use_nonlinear);
@@ -996,13 +1009,24 @@ public:
     }
     initial(kAppliedSteering) = applied_;
 
-    prepareWarmStart(tick_dt, first_change, next_change, dynamic == dynamic_active_);
+    prepareWarmStart(tick_dt, first_change, next_change,
+      dynamic == dynamic_active_ && use_nonlinear == nonlinear_active_);
     const double rate_weight = steerRateWeight(s_, state.vx);
     const bool recover_anchor = use_nonlinear && pacejka && s_.pacejka_recover_warm_start;
-    if (!buildCost(initial, projection.direction, dynamic, use_nonlinear, rate_weight) &&
-      !(recover_anchor && recoverPacejkaAnchor(
-          initial, projection.direction, rate_weight, first_change, next_change, start, budget, result)))
+    bool cost_ready = buildCost(initial, projection.direction, dynamic, use_nonlinear, rate_weight) ||
+      (recover_anchor && recoverPacejkaAnchor(
+        initial, projection.direction, rate_weight, first_change, next_change, start, budget, result));
+    if (!cost_ready && use_nonlinear && s_.pacejka_linear_support_fallback &&
+      elapsedSeconds(start) < budget)
     {
+      // Use the independently calibrated linear model for this tick. Unsupported
+      // speed, stale state and deadlines still follow the existing failure policy.
+      use_nonlinear = false;
+      result.active_model = "dynamic";
+      prepareWarmStart(tick_dt, first_change, next_change, dynamic_active_ && !nonlinear_active_);
+      cost_ready = buildCost(initial, projection.direction, true, false, rate_weight);
+    }
+    if (!cost_ready) {
       result.failure_reason = use_nonlinear ? failures.nominal : "nonfinite_mpc_matrices";
       if (recover_anchor && elapsedSeconds(start) >= budget) {
         result.failure_reason = "assembly_deadline";
@@ -1056,6 +1080,7 @@ public:
     previous_length_ = path_.length();
     has_projection_ = true;
     dynamic_active_ = dynamic;
+    nonlinear_active_ = use_nonlinear;
     result.valid = true;
     return end();
   }
@@ -1394,6 +1419,8 @@ private:
   {
     const double dt = s_.prediction_dt_s;
     const double front_arm = direction * (s_.wheelbase_m + s_.front_overhang_m);
+    const double steer_weight = use_nonlinear && s_.pacejka_weight_steer > 0.0 ?
+      s_.pacejka_weight_steer : s_.weight_steer;
     ModelVector nominal = base;
     sensitivity_.setZero();
     hessian_.setZero();
@@ -1435,8 +1462,8 @@ private:
         addStateCost(front_row, front_offset, s_.weight_front_lateral * dt * terminal);
       }
       const int move = first_steps_[k];
-      hessian_(move, move) += 2.0 * s_.weight_steer * dt;
-      linear_[move] -= 2.0 * s_.weight_steer * dt * model.feedforward;
+      hessian_(move, move) += 2.0 * steer_weight * dt;
+      linear_[move] -= 2.0 * steer_weight * dt * model.feedforward;
     }
 
     for (int move = 0; move < moves_; ++move) {
@@ -1517,6 +1544,7 @@ private:
   double previous_length_{0.0};
   bool has_projection_{false};
   bool dynamic_active_{false};
+  bool nonlinear_active_{false};
 };
 
 Controller::Controller(const Settings & settings)

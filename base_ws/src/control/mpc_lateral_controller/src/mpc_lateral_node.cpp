@@ -196,6 +196,8 @@ private:
       param("pacejka/min_speed_mps", settings_.pacejka_min_speed_mps);
       param("pacejka/max_speed_mps", settings_.pacejka_max_speed_mps);
       param("pacejka/recover_warm_start", settings_.pacejka_recover_warm_start);
+      param("pacejka/linear_support_fallback", settings_.pacejka_linear_support_fallback);
+      param("pacejka/weight_steer", settings_.pacejka_weight_steer);
       param("pacejka/max_yaw_bias_radps2", settings_.pacejka_max_yaw_bias_radps2);
       param("pacejka/body_yaw_moment_offset_m", settings_.pacejka_body_yaw_moment_offset_m);
       param("pacejka/morai_gyro_topic", morai_gyro_topic_);
