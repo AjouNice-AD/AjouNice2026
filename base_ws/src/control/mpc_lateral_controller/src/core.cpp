@@ -354,7 +354,8 @@ struct Model
 };
 
 Model makeModel(
-  const Settings & s, const Preview & preview, const int direction, const bool dynamic)
+  const Settings & s, const Preview & preview, const int direction, const bool dynamic,
+  const double linear_yaw_offset)
 {
   const double speed = preview.speed;
   const double curvature = preview.curvature;
@@ -368,10 +369,8 @@ Model makeModel(
   if (dynamic) {
     const double front = s.cf_nprad;
     const double rear = s.cr_nprad;
-    const double offset = (s.model == "dynamic" || s.pacejka_linear_support_fallback) ?
-      s.linear_body_yaw_moment_offset_m : 0.0;
-    const double front_arm = s.lf_m + offset;
-    const double rear_arm = s.lr_m - offset;
+    const double front_arm = s.lf_m + linear_yaw_offset;
+    const double rear_arm = s.lr_m - linear_yaw_offset;
     const double lateral_coupling = s.lr_m * rear - s.lf_m * front;
     model.a(kLateralError, kCgLateralVelocity) = 1.0;
     model.a(kLateralError, kYawRate) = -s.lr_m;
@@ -1421,6 +1420,7 @@ private:
     const double front_arm = direction * (s_.wheelbase_m + s_.front_overhang_m);
     const double steer_weight = use_nonlinear && s_.pacejka_weight_steer > 0.0 ?
       s_.pacejka_weight_steer : s_.weight_steer;
+    const double linear_yaw_offset = use_nonlinear ? 0.0 : s_.linear_body_yaw_moment_offset_m;
     ModelVector nominal = base;
     sensitivity_.setZero();
     hessian_.setZero();
@@ -1429,7 +1429,7 @@ private:
       if (deadline && Clock::now() >= *deadline) {
         return false;
       }
-      const Model model = makeModel(s_, preview_[k], direction, dynamic);
+      const Model model = makeModel(s_, preview_[k], direction, dynamic, linear_yaw_offset);
       const double known_steering = delayedCommand(k);
       RolloutStep discrete;
       if (use_nonlinear) {

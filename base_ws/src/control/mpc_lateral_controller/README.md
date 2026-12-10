@@ -4,7 +4,7 @@
 
 ## 고정 경로에서 두 모델 비교
 
-KIAPI 반경 35 m의 중속 정상 선회에 [선형 후보](config/ioniq5_linear_kiapi_medium_candidate.yaml)와 [Pacejka 후보](config/ioniq5_pacejka_kiapi_medium_candidate.yaml)를 사용했다. 시험의 예측 간격은 0.05초이고 호라이즌은 선형 20단계, Pacejka 30단계다. `mpc_pi.launch`를 사용할 때 `mpc_config`, `model`, `horizon_steps`를 후보에 맞춰 지정한다. 실측 모델 사용 범위와 호라이즌별 조향 변화율은 폐루프 기록에 있다. [KIAPI 폐루프 튜닝](../../../../docs/control/mpc/26-kiapi-lateral-mpc-closed-loop.md)
+KIAPI 반경 35 m의 중속 정상 선회에 [선형 후보](config/ioniq5_linear_kiapi_medium_candidate.yaml)와 [Pacejka 후보](config/ioniq5_pacejka_kiapi_medium_candidate.yaml)를 사용했다. 시험의 예측 간격은 0.05초이고 호라이즌은 선형 20단계, Pacejka 24단계다. `mpc_pi.launch`를 사용할 때 `mpc_config`, `model`, `horizon_steps`를 후보에 맞춰 지정한다. 실측 모델 사용 범위와 호라이즌별 조향 변화율은 폐루프 기록에 있다. [KIAPI 폐루프 튜닝](../../../../docs/control/mpc/26-kiapi-lateral-mpc-closed-loop.md)
 
 | `model` | 검증에 사용한 `mpc_config` |
 | --- | --- |

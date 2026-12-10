@@ -8,7 +8,7 @@ logging:
 mpc:
   dynamic_min_speed_mps: 13.333333333333332
   fine_steering_steps: 0
-  horizon_steps: 30
+  horizon_steps: 24
   model: dynamic_pacejka
   prediction_dt_s: 0.05
   solver_eps_abs: 1.0e-05
@@ -19,7 +19,7 @@ mpc:
   weight_heading: 2.0
   weight_lateral: 3.0
   weight_steer: 0.1
-  weight_steer_rate: 0.8
+  weight_steer_rate: 1.35
   weight_terminal: 3.0
 pacejka:
   body_yaw_moment_offset_m: -0.8414467473891736
@@ -67,6 +67,7 @@ topics:
   trajectory: /planning/trajectory
 vehicle:
   base_link_height_above_ground_m: 0.3705
+  body_yaw_moment_offset_m: -0.8414467473891736
   cf_nprad: 142992.25689475346
   cr_nprad: 357726.81516287074
   front_overhang_m: 0.845

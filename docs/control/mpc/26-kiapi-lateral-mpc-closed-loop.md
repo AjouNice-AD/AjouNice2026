@@ -65,7 +65,22 @@ r07의 `pacejka/linear_support_fallback`은 기본값이 꺼진 선택 기능이
 
 ## 적용 범위와 재현
 
-이 결과는 좌우 B6 정상 선회의 페이즈 5 튜닝 기록이다. 다음 비교의 선형 후보는 r03 H20, 비선형 횡오차 후보는 r07 H30이다. 비선형 호라이즌 최종 선택에는 우측에서 확인한 조향 변화율 증가와 H24의 좌측 부드러움을 함께 반영해야 한다. 페이즈 6은 동결한 참조·초기조건·종방향 PI에서 새 좌우 및 한계 기동 주행을 사용하고 `|ay| 6.0–8.0 m/s²`, `ax −6.0–+4.0 m/s²`의 실제 도달 구간과 제어기 성능을 확인한다. [페이즈 5·6 시험과 종료 기준](25-pacejka-lateral-mpc-phase-plan.md)
+### 조향 변화율을 낮춘 r08
+
+좌우 B6에서 조향 변화 가중치를 1.35로 올려 선형 1.0초와 Pacejka 1.2초를 다시 주행했다. 두 후보가 네 번의 주행에서 정상 선회 유지와 Park를 완료했다. Pacejka는 앞 단계에서 식별한 두 차체 요 모멘트 보정을 각 모델에 사용한다. 비선형 해의 조향 비용에 쓰는 참조는 선형 복원 시의 차체 보정과 독립적으로 계산한다. r08의 네 주행에서 Pacejka 선형 복원 명령은 0건이었다.
+
+| 방향 | 제어기 | 구간 전체 횡오차 RMS | 헤딩 절댓값 p95 | 실제 조향 변화율 절댓값 p95 | 발행 지연 p99 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 좌 | PP | 0.424 m | 1.47° | 6.54°/s | — |
+| 좌 | 선형 r08 H20 | 0.107 m | 2.15° | 5.95°/s | 0.232 ms |
+| 좌 | Pacejka r08 H24 | 0.185 m | 1.48° | 2.70°/s | 0.606 ms |
+| 우 | PP | 0.349 m | 0.74° | 6.37°/s | — |
+| 우 | 선형 r08 H20 | 0.099 m | 1.58° | 6.38°/s | 0.230 ms |
+| 우 | Pacejka r08 H24 | 0.101 m | 0.90° | 4.11°/s | 0.624 ms |
+
+두 모델의 네 주행에서 4,660개의 ROS 타이밍 프레임을 확인했다. 20 ms 마감 초과와 주행 중 무효 플래그는 0건이었다. 좌우 추종과 조향 변화율을 함께 보고 r08 호라이즌을 중속 한계 시험에 사용한다. [선형 r08 설정](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_linear_kiapi_medium_candidate.yaml) · [Pacejka r08 설정](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_pacejka_kiapi_medium_candidate.yaml)
+
+이 결과는 좌우 B6 정상 선회의 페이즈 5 튜닝 기록이다. 페이즈 6은 동결한 참조·초기조건·종방향 PI에서 새 좌우 및 한계 기동 주행을 사용하고 `|ay| 6.0–8.0 m/s²`, `ax −6.0–+4.0 m/s²`의 실제 도달 구간과 제어기 성능을 확인한다. [페이즈 5·6 시험과 종료 기준](25-pacejka-lateral-mpc-phase-plan.md)
 
 원본 및 분석 경로는 저장소 기준 `artifacts/evaluation/mpc_phase1_campaign_20261210/phase5_closed_loop/` 아래에 있다. 개별 원본은 표의 다섯 trial 폴더에 보존했다. `analysis/b60_left_phase5_horizon_comparison01/summary.json`에서 다섯 조건의 비교와 ROS 원본 해시를 확인할 수 있다. PP·선형 H20·Pacejka H30의 얇은 궤적·구간 확대·진행거리 텔레메트리 SVG는 `analysis/b60_left_phase5_triplet01/4c45e34e73/`에 있다. 현 시점의 계산을 재현하려면 phase5 폴더에서 다음 명령을 사용한다.
 
