@@ -46,6 +46,8 @@
 | [PP 기준 차량 식별과 반복 계측](18-pp-identification-results.md) | 새 대회 PP 기록, 독립 PP 주행의 모델 검증, 포장면 기동 반복 |
 | [Pacejka 식별과 검증](19-pacejka-identification.md) | MATLAB, 앞뒤 축별 Magic Formula, 보류 주행 비교, ROS 실행 조건 |
 | [다이나믹 MPC 폐루프 파일럿](20-dynamic-pilots.md) | 선형 B32·D58 튜닝, Pacejka 41 km/h 폐루프, 반복 평가 항목 |
+| [004 첫 코너와 고속 Pacejka 검증](21-004-pacejka-validation.md) | 같은 속도 거리 비교, 40 ms 제어 검증, C36 재시험, 고속 모델의 적용 범위 |
+| [횡가속 추종 한계 시험](22-lateral-acceleration-limit.md) | 원래 004 설정, 지속 횡가속과 순간 피크, C36과 포장 원선회의 한계 확인 |
 
 ## 첫 평가에 사용할 구간과 데이터
 

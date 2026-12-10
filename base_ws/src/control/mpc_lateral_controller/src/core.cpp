@@ -134,6 +134,14 @@ void validateSettings(const Settings & s)
   if (!std::isfinite(s.pacejka_max_yaw_bias_radps2) || s.pacejka_max_yaw_bias_radps2 < 0.0) {
     throw std::invalid_argument("Pacejka yaw correction limit must be finite and nonnegative");
   }
+  if (pacejka &&
+    (!std::isfinite(s.pacejka_body_yaw_moment_offset_m) ||
+    std::abs(s.pacejka_body_yaw_moment_offset_m) >= s.wheelbase_m ||
+    s.pacejka_body_yaw_moment_offset_m <= -s.lf_m ||
+    s.pacejka_body_yaw_moment_offset_m >= s.lr_m))
+  {
+    throw std::invalid_argument("Pacejka body yaw moment offset must be finite and inside the axle span");
+  }
 }
 
 double steerRateWeight(const Settings & settings, double vx)
@@ -572,11 +580,16 @@ private:
     const double front_steer = front->slope * cos_steer - front->force * std::sin(steering);
     const double path_rotation = -vx * preview.curvature * preview.curvature;
 
+    const double lever = s_.model == "dynamic_pacejka" ?
+      s_.pacejka_body_yaw_moment_offset_m : 0.0;
+    const double front_yaw_arm = s_.lf_m + lever;
+    const double rear_yaw_arm = s_.lr_m - lever;
+
     rate.state.setZero();
     rate.state(kLateralError) = vx * at.state(kHeadingError) + vy - s_.lr_m * r;
     rate.state(kHeadingError) = r - vx * preview.curvature + path_rotation * at.state(kLateralError);
     rate.state(kCgLateralVelocity) = (front_force + rear->force) / s_.mass_kg - vx * r;
-    rate.state(kYawRate) = (s_.lf_m * front_force - s_.lr_m * rear->force) / s_.iz_kgm2 + yaw_bias;
+    rate.state(kYawRate) = (front_yaw_arm * front_force - rear_yaw_arm * rear->force) / s_.iz_kgm2 + yaw_bias;
 
     ModelMatrix df = ModelMatrix::Zero();
     df(kLateralError, kHeadingError) = vx;
@@ -586,12 +599,12 @@ private:
     df(kHeadingError, kYawRate) = 1.0;
     df(kCgLateralVelocity, kCgLateralVelocity) = (front_vy + rear_vy) / s_.mass_kg;
     df(kCgLateralVelocity, kYawRate) = (front_r + rear_r) / s_.mass_kg - vx;
-    df(kYawRate, kCgLateralVelocity) = (s_.lf_m * front_vy - s_.lr_m * rear_vy) / s_.iz_kgm2;
-    df(kYawRate, kYawRate) = (s_.lf_m * front_r - s_.lr_m * rear_r) / s_.iz_kgm2;
+    df(kYawRate, kCgLateralVelocity) = (front_yaw_arm * front_vy - rear_yaw_arm * rear_vy) / s_.iz_kgm2;
+    df(kYawRate, kYawRate) = (front_yaw_arm * front_r - rear_yaw_arm * rear_r) / s_.iz_kgm2;
     rate.a.noalias() = df * at.a;
     rate.b.noalias() = df * at.b;
     const double steering_vy = front_steer / s_.mass_kg;
-    const double steering_r = s_.lf_m * front_steer / s_.iz_kgm2;
+    const double steering_r = front_yaw_arm * front_steer / s_.iz_kgm2;
     rate.a(kCgLateralVelocity, kAppliedSteering) += carry * steering_vy;
     rate.a(kYawRate, kAppliedSteering) += carry * steering_r;
     rate.b(kCgLateralVelocity) += (1.0 - carry) * steering_vy;

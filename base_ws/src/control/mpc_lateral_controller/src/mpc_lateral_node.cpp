@@ -29,6 +29,8 @@ constexpr double kVyMinUpdateIntervalS = 0.003;
 constexpr double kVyMinBaselineS = 0.035;
 constexpr std::size_t kVyHistoryCapacity = 16;
 constexpr double kGyroToOdometryMaxAgeS = 0.05;
+constexpr double kNativeHoldAtOdometryS = 0.08;
+constexpr double kNativeMaxAtCommandS = 0.10;
 constexpr double kYawObservationMaxAgeS = 0.10;
 constexpr double kGyroWheelMaxSeparationS = 0.015;
 
@@ -99,13 +101,17 @@ public:
     trajectory_sub_ = nh_.subscribe(
       trajectory_topic_, 1, &MpcLateralNode::trajectoryCallback, this,
       ros::TransportHints().tcpNoDelay());
-    if (settings_.pacejka_max_yaw_bias_radps2 > 0.0) {
+    if (settings_.pacejka_max_yaw_bias_radps2 > 0.0 || use_native_cg_hold_) {
       gyro_sub_ = nh_.subscribe(morai_gyro_topic_, 16, &MpcLateralNode::gyroCallback, this,
         ros::TransportHints().tcpNoDelay());
-      if (use_morai_wheel_feedback_) {
+      if (use_morai_wheel_feedback_ || use_native_cg_hold_) {
         wheel_sub_ = nh_.subscribe(morai_ego_topic_, 16, &MpcLateralNode::wheelCallback, this,
           ros::TransportHints().tcpNoDelay());
       }
+    }
+    if (use_native_cg_hold_) {
+      native_status_pub_ = private_nh_.advertise<std_msgs::String>("debug/native_motion_source", 10);
+      native_age_pub_ = private_nh_.advertise<std_msgs::Float64>("debug/native_motion_age_ms", 10);
     }
     state_sub_ = nh_.subscribe(
       state_topic_, 4, &MpcLateralNode::stateCallback, this,
@@ -166,6 +172,7 @@ private:
     param("safety/pose_jump/brake_duration_s", pose_jump_hold_s_);
 
     param("vy_estimator/use_cg_twist", use_cg_twist_);
+    param("vy_estimator/use_native_cg_hold", use_native_cg_hold_);
     param("vy_estimator/time_constant_s", vy_filter_tau_s_);
     param("vy_estimator/yaw_rate_filter_tau_s", yaw_rate_filter_tau_s_);
     param("vy_estimator/max_interval_s", vy_max_interval_s_);
@@ -190,6 +197,7 @@ private:
       param("pacejka/max_speed_mps", settings_.pacejka_max_speed_mps);
       param("pacejka/recover_warm_start", settings_.pacejka_recover_warm_start);
       param("pacejka/max_yaw_bias_radps2", settings_.pacejka_max_yaw_bias_radps2);
+      param("pacejka/body_yaw_moment_offset_m", settings_.pacejka_body_yaw_moment_offset_m);
       param("pacejka/morai_gyro_topic", morai_gyro_topic_);
       param("pacejka/use_morai_wheel_feedback", use_morai_wheel_feedback_);
       param("pacejka/morai_ego_topic", morai_ego_topic_);
@@ -241,7 +249,9 @@ private:
       !std::isfinite(yaw_rate_filter_tau_s_) || yaw_rate_filter_tau_s_ < 0.0 ||
       !positive(vy_max_abs_mps_) || vy_min_consistent_samples_ < 2 ||
       (settings_.pacejka_max_yaw_bias_radps2 > 0.0 && (morai_gyro_topic_.empty() || !use_cg_twist_)) ||
-      (use_morai_wheel_feedback_ && morai_ego_topic_.empty()))
+      (use_morai_wheel_feedback_ && morai_ego_topic_.empty()) ||
+      (use_native_cg_hold_ && (settings_.model != "dynamic_pacejka" || !use_cg_twist_ ||
+        morai_gyro_topic_.empty() || morai_ego_topic_.empty())))
     {
       throw std::invalid_argument("invalid MPC ROS timing, freshness, or state-estimation parameters");
     }
@@ -263,6 +273,8 @@ private:
       gyro_history_next_ = 0;
       wheel_history_size_ = 0;
       wheel_history_next_ = 0;
+      native_cg_history_ = {};
+      native_cg_history_next_ = 0;
       resetVy();
       resetController();
     }
@@ -318,6 +330,10 @@ private:
     resetVyFilter();
     vy_history_size_ = 0;
     vy_history_next_ = 0;
+    native_filter_stamp_ = ros::Time{};
+    native_filter_yaw_ = 0.0;
+    native_pair_stamp_ = ros::Time{};
+    native_held_ = false;
   }
 
   bool isPoseJump(const VehicleState & next, double dt) const
@@ -401,6 +417,13 @@ private:
   void wheelCallback(const morai_msgs::EgoVehicleStatus::ConstPtr & message)
   {
     observeRosTime(ros::Time::now());
+    if (use_native_cg_hold_ && !message->header.stamp.isZero() &&
+      std::isfinite(message->velocity.y))
+    {
+      // The receiver converts the MORAI Ego body velocities to m/s before publishing.
+      native_cg_history_[native_cg_history_next_] = {message->header.stamp, message->velocity.y};
+      native_cg_history_next_ = (native_cg_history_next_ + 1) % native_cg_history_.size();
+    }
     const double angle = message->wheel_angle * kPi / 180.0;
     if (message->header.stamp.isZero() || !std::isfinite(angle) ||
       std::abs(angle) > settings_.max_steer_rad)
@@ -451,6 +474,72 @@ private:
     }
   }
 
+  void applyNativeCg(const ros::Time & state_stamp, VehicleState & state)
+  {
+    native_pair_stamp_ = ros::Time{};
+    native_held_ = false;
+    state.vy = 0.0;
+    state.yaw_rate = 0.0;
+    state.vy_valid = false;
+
+    const CgSample * ego = nullptr;
+    for (const auto & sample : native_cg_history_) {
+      if (!sample.stamp.isZero() && sample.stamp <= state_stamp &&
+        (!ego || sample.stamp > ego->stamp))
+      {
+        ego = &sample;
+      }
+    }
+    if (!ego || std::abs(ego->lateral_mps) > vy_max_abs_mps_) {
+      return;
+    }
+    const GyroSample * gyro = nullptr;
+    for (std::size_t i = 0; i < gyro_history_size_; ++i) {
+      const auto index = (gyro_history_next_ + gyro_history_.size() - 1 - i) % gyro_history_.size();
+      const auto & sample = gyro_history_[index];
+      const double separation = (ego->stamp - sample.stamp).toSec();
+      if (separation >= 0.0 && separation <= kGyroToOdometryMaxAgeS &&
+        (!gyro || sample.stamp > gyro->stamp))
+      {
+        gyro = &sample;
+      }
+    }
+    if (!gyro) {
+      return;
+    }
+    const double age = (state_stamp - gyro->stamp).toSec();
+    if (age > kNativeHoldAtOdometryS) {
+      return;
+    }
+    const bool held = age > kGyroToOdometryMaxAgeS;
+    if (held && native_filter_stamp_.isZero()) {
+      return;
+    }
+
+    const double dt = native_filter_stamp_.isZero() ? 0.0 : (state_stamp - native_filter_stamp_).toSec();
+    filtered_yaw_rate_ = gyro->yaw_rate;
+    if (yaw_rate_filter_tau_s_ > 0.0 && dt >= kVyMinUpdateIntervalS && dt <= vy_max_interval_s_) {
+      const double alpha = -std::expm1(-dt / yaw_rate_filter_tau_s_);
+      filtered_yaw_rate_ = native_filter_yaw_ + alpha * (gyro->yaw_rate - native_filter_yaw_);
+    }
+    if (!held) {
+      native_filter_yaw_ = filtered_yaw_rate_;
+      native_filter_stamp_ = state_stamp;
+    }
+
+    native_pair_stamp_ = gyro->stamp;
+    native_held_ = held;
+    state.yaw_rate = gyro->yaw_rate;
+    // tick() applies the same filtered yaw to the shift and to vehicle prediction.
+    state.vy = ego->lateral_mps - settings_.lr_m * state.yaw_rate;
+    state.vy_valid = true;
+  }
+
+  bool nativeMotionFreshAtCommand(const ros::Time & now) const
+  {
+    return freshSource(now, native_pair_stamp_, kNativeMaxAtCommandS, future_stamp_tolerance_s_);
+  }
+
   void stateCallback(const nav_msgs::Odometry::ConstPtr & message)
   {
     const ros::SteadyTime received = ros::SteadyTime::now();
@@ -468,7 +557,7 @@ private:
     next.x = message->pose.pose.position.x;
     next.y = message->pose.pose.position.y;
     next.vx = message->twist.twist.linear.x * velocity_scale_;
-    next.yaw_rate = message->twist.twist.angular.z;
+    next.yaw_rate = use_native_cg_hold_ ? 0.0 : message->twist.twist.angular.z;
     next.vy_valid = false;
     if (
       frame.empty() || normalizedFrame(message->child_frame_id) != state_child_frame_ ||
@@ -516,7 +605,9 @@ private:
 
     next.vy = filtered_vy_;
     next.vy_valid = vy_consistent_samples_ >= vy_min_consistent_samples_;
-    if (settings_.model != "kinematic") {
+    if (use_native_cg_hold_) {
+      applyNativeCg(message->header.stamp, next);
+    } else if (settings_.model != "kinematic") {
       if (use_cg_twist_) {
         const double cg_vy = message->twist.twist.linear.y * velocity_scale_;
         next.vy_valid = std::isfinite(cg_vy) && std::abs(cg_vy) <= vy_max_abs_mps_;
@@ -622,8 +713,16 @@ private:
     sample.data = state_.vy;
     estimated_vy_pub_.publish(sample);
     std_msgs::Bool vy_valid;
-    vy_valid.data = state_.vy_valid && state_age_ms >= 0.0 && state_age_ms <= kMilliseconds * vy_max_interval_s_;
+    vy_valid.data = state_.vy_valid && state_age_ms >= 0.0 && state_age_ms <= kMilliseconds * vy_max_interval_s_ &&
+      (!use_native_cg_hold_ || nativeMotionFreshAtCommand(now));
     estimated_vy_valid_pub_.publish(vy_valid);
+    if (use_native_cg_hold_) {
+      text.data = native_pair_stamp_.isZero() ? "unavailable" :
+        !nativeMotionFreshAtCommand(now) ? "expired" : native_held_ ? "causal_hold" : "strict_pair";
+      native_status_pub_.publish(text);
+      sample.data = native_pair_stamp_.isZero() ? -1.0 : kMilliseconds * (now - native_pair_stamp_).toSec();
+      native_age_pub_.publish(sample);
+    }
   }
 
   void tick(const ros::SteadyTimerEvent & event)
@@ -665,7 +764,8 @@ private:
           tick_dt_s = settings_.control_dt_s;
         }
         VehicleState state = state_;
-        state.vy_valid = state.vy_valid && state_age_s <= vy_max_interval_s_;
+        state.vy_valid = state.vy_valid && state_age_s <= vy_max_interval_s_ &&
+          (!use_native_cg_hold_ || nativeMotionFreshAtCommand(now));
         if (state.motion_sample_time_s > 0.0) {
           const double observation_age = now.toSec() - state.motion_sample_time_s;
           // rosbag's /clock can trail messages that have already arrived at this node.
@@ -731,6 +831,8 @@ private:
   ros::Publisher heading_error_pub_;
   ros::Publisher estimated_vy_pub_;
   ros::Publisher estimated_vy_valid_pub_;
+  ros::Publisher native_status_pub_;
+  ros::Publisher native_age_pub_;
   ros::SteadyTimer timer_;
 
   Settings settings_;
@@ -763,6 +865,18 @@ private:
   double pose_jump_max_acceleration_mps2_{10.0};
   double pose_jump_hold_s_{1.0};
   bool use_cg_twist_{false};
+  bool use_native_cg_hold_{false};
+  bool native_held_{false};
+  ros::Time native_pair_stamp_;
+  ros::Time native_filter_stamp_;
+  double native_filter_yaw_{0.0};
+  struct CgSample
+  {
+    ros::Time stamp;
+    double lateral_mps{0.0};
+  };
+  std::array<CgSample, 16> native_cg_history_{};
+  std::size_t native_cg_history_next_{0};
   double vy_filter_tau_s_{0.1};
   double yaw_rate_filter_tau_s_{0.0};
   double vy_max_interval_s_{0.12};
