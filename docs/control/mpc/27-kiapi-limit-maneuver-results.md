@@ -155,6 +155,8 @@ R40→R28의 7.0 m/s² 좌회전에서는 두 MPC가 곡률 전환 전 약 1.17�
 
 ![+1.0 m/s² 우회전의 실측 종횡가속도](figures/kiapi-b60-accel-right-plus1.svg)
 
+선택한 r14 Pacejka를 동일한 참조에서 실행했을 때 요청 모델 연속 유지는 **0.434초**, 구간 횡오차 RMS는 **0.096 m**였다. 경로와 Park는 완료했다. 원본은 `combined_trials/c60_axp10_long_r_final02_dynamic_pacejka/`에 있다.
+
 ### 좌회전 −3.0 m/s² 제동, r09
 
 반경 40 m의 약 55.8 km/h 진입에서 0.35초 램프를 쓰고 `ax −3.0`, `ay +6.0 m/s²`를 요청했다. 기존 PI에서 실제 종가속도 중앙값은 PP **−3.44**, 선형 **−3.49**, Pacejka **−3.39 m/s²**였다. 관측 동시 유지시간은 0.000·0.032·0.067초였다. 전 구간 횡오차 RMS는 0.402·0.045·0.102 m였다. 세 제어기 모두 종단 Park까지 갔다. MPC 두 모델은 제동 후반의 48 km/h 아래에서 키네마틱으로 전환했고, 두 요청 다이나믹 모델로 확인된 동시 유지시간은 0초였다. [실측 종횡가속도](figures/kiapi-b60-brake-left-minus3.svg)
@@ -164,6 +166,10 @@ R40→R28의 7.0 m/s² 좌회전에서는 두 MPC가 곡률 전환 전 약 1.17�
 ### 우회전 −0.5 m/s² 감속, 선형 r09·Pacejka r14
 
 R38 우회전에서 `ax −0.5`, `ay −6.0 m/s²`를 1.20초 요청했다. 세 제어기가 경로와 Park를 완료했다. 실제 종가속도 중앙값은 −0.920·−0.944·−0.925 m/s²였고, 동시 유지시간은 세 제어기 모두 0초였다. 채점 구간 native 제동페달은 제어기마다 30개 시각에서 0이었으므로, 이 속도와 선회에서 발생한 타력 감속의 크기에도 유의해야 한다. PP·선형·Pacejka의 횡오차 RMS는 각각 0.289·0.112·0.153 m였다. 원본은 `combined_trials/c60_axm05_r38_r_final01_*`에 있다. [실측 종횡가속도](figures/kiapi-b60-brake-right-minus05.svg)
+
+같은 진입 반경에서 `ax −1.0`, `ay −6.0 m/s²`를 요청하자 PP·선형·Pacejka가 각각 **0.566·0.766·0.666초**를 유지하고 Park까지 완료했다. 두 MPC는 이 동시 유지창에 요청 모델을 사용했다. 실제 종가속 중앙값은 −1.102·−1.059·−1.059 m/s², 기하 구간 횡오차 RMS는 **0.292·0.101·0.150 m**였다. 두 MPC의 주행 타이밍 1,951개에서 20 ms 마감 초과는 0건이었다. 원본은 `combined_trials/c60_axm10_r38_right_final01_*`에 있다. [−1.0 우회전 궤적 확대](figures/kiapi-b60-brake-right-minus1-tracking.svg) · [실측 종횡가속도](figures/kiapi-b60-brake-right-minus1.svg)
+
+같은 −1.0 m/s²의 좌회전에서도 PP·선형·Pacejka가 각각 **0.800·0.832·0.567초**를 유지하고 Park까지 완료했다. 횡오차 RMS는 **0.368·0.006·0.007 m**였고, 주행 타이밍 1,951개에서 마감 초과는 0건이었다. 원본은 `combined_trials/c60_axm10_r38_left_final01_*`에 있다. [−1.0 좌회전 궤적 확대](figures/kiapi-b60-brake-left-minus1-tracking.svg) · [실측 종횡가속도](figures/kiapi-b60-brake-left-minus1.svg)
 
 ### −6.0 m/s² 진입 속도 진단
 
