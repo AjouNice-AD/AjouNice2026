@@ -40,7 +40,7 @@ r07 세 실행은 같은 바이너리·가중치·타이어 곡선·ROS 참조 �
 
 r07은 공통 조향 가중치 0.1을 유지하고 비선형 조향 항의 가중치만 160으로 분리했다. r03 기준 공통 조향 변화율 가중치는 0.45에서 0.8로 바꿨다. r06에서 사용한 공통 조향 가중치 2000과 전륜 선형 강성 73,537 N/rad 대신 r07의 공통 가중치 0.1, 전륜 선형 강성 142,992 N/rad를 사용했다. r07의 전후륜 Pacejka 파라미터와 슬립 한계는 r03과 같다.
 
-r07의 `pacejka/linear_support_fallback`은 기본값이 꺼진 선택 기능이다. 비선형 명목 궤적 구성과 초기해 복원을 모두 시도한 뒤 계산 시간이 남으면 그 틱의 비용을 선형 바이시클로 다시 구성한다. 이 경우 ROS `/mpc_lateral_controller/debug/active_model`은 `dynamic`을 발행한다. 평상시 비선형 틱은 `dynamic_pacejka`, 저속 구간의 키네마틱 틱은 `kinematic`으로 발행한다. 유효하지 않은 차량 상태·속도 상한·계산 마감과 마지막 비선형 해의 검사는 각각의 기존 실패 경로를 따른다. 녹화된 ROS 파라미터 계약에서 독립 선형 r03은 `vehicle/body_yaw_moment_offset_m`에 −0.84145 m를 기록했다. 이 표의 r07 실행은 같은 수치를 `pacejka/body_yaw_moment_offset_m`에서 확인했다. 소스에서 선형 복원과 비선형 요 모멘트는 각각 두 파라미터의 값을 사용한다. [선형 요 모멘트 구성](../../../base_ws/src/control/mpc_lateral_controller/src/core.cpp:371) · [비선형 복원과 활성 모델 선택](../../../base_ws/src/control/mpc_lateral_controller/src/core.cpp:1016) · [ROS 파라미터 입력](../../../base_ws/src/control/mpc_lateral_controller/src/mpc_lateral_node.cpp:202)
+r07의 `pacejka/linear_support_fallback`은 기본값이 꺼진 선택 기능이다. 비선형 명목 궤적 구성과 초기해 복원을 모두 시도한 뒤 계산 시간이 남으면 그 틱의 비용을 선형 바이시클로 다시 구성한다. 이 경우 ROS `/mpc_lateral_controller/debug/active_model`은 `dynamic`을 발행한다. 평상시 비선형 틱은 `dynamic_pacejka`, 저속 구간의 키네마틱 틱은 `kinematic`으로 발행한다. 유효하지 않은 차량 상태·속도 상한·계산 마감과 마지막 비선형 해의 검사는 각각의 기존 실패 경로를 따른다. 녹화된 ROS 파라미터 계약에서 독립 선형 r03은 `vehicle/body_yaw_moment_offset_m`에 −0.84145 m를 기록했다. 이 표의 r07 실행은 같은 수치를 `pacejka/body_yaw_moment_offset_m`에서 확인했다. 소스에서 선형 복원과 비선형 요 모멘트는 각각 두 파라미터의 값을 사용한다. [선형 요 모멘트 구성](../../../base_ws/src/control/mpc_lateral_controller/src/core.cpp#L1430) · [비선형 복원과 활성 모델 선택](../../../base_ws/src/control/mpc_lateral_controller/src/core.cpp#L1027) · [ROS 파라미터 입력](../../../base_ws/src/control/mpc_lateral_controller/src/mpc_lateral_node.cpp#L200)
 
 ## 50 Hz 계산 시간과 실제 모델
 
@@ -109,6 +109,19 @@ r09 실험은 `mpc/mixed_speed_preview`로 속도 지원 범위에 들어오는 
 r09 좌우 B6에서는 PP와 두 MPC의 구간 중앙 종속도가 모두 51.92–51.94 km/h였다. 차체 횡속도 중앙값의 크기는 PP 0.408–0.414 m/s, 선형 0.418–0.430 m/s, Pacejka 0.418–0.422 m/s였다. 동일한 참조 곡률 크기 0.02857 m⁻¹에서 GT 궤적 곡률 중앙값의 크기는 PP 0.02815–0.02841 m⁻¹, 선형 0.02857 m⁻¹, Pacejka 0.02835–0.02850 m⁻¹였다. 좌측의 횡오차 RMS는 PP 0.424 m, 선형 0.111 m, Pacejka 0.183 m였다. 횡 jerk p95는 차례대로 1.62·2.10·1.42 m/s³였다. 구간과 시점에 따른 차이는 `analysis/b60_{left,right}_r09_triplet_r01/`의 telemetry SVG와 native 표본에서 확인할 수 있다.
 
 패키지의 중속 시험 후보는 혼합 미리보기를 켠 r09다. 선형 20단계와 Pacejka 24단계, 0.05초 예측 간격과 1.35 조향 변화 가중치를 적용한다. 별도의 B6.5 좌우에서 두 모델의 유지, 경로 종료와 50 Hz 발행을 재확인했다. [선형 후보 YAML](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_linear_kiapi_medium_candidate.yaml) · [Pacejka 후보 YAML](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_pacejka_kiapi_medium_candidate.yaml) · [B6.5 재검증](27-kiapi-limit-maneuver-results.md#혼합-감속-미리보기를-켠-r09)
+
+### Pacejka 좌측 B6.5 횡오차 비용 진단
+
+좌측 B6.5의 횡오차가 컸던 같은 경로를 개발 조건으로 재사용했다. 타이어 계수, 호라이즌, 조향 비용, 종방향 PI를 고정하고 횡오차 가중치만 바꿨다. 실제 종속도와 요청 모델 유지도 함께 확인했다. 모든 주행은 충돌 없이 Park로 종료했다.
+
+| 횡오차 가중치 | 횡오차 RMS / 절댓값 p95 | 요청 모델 가속도 유지 | 횡 jerk p95 |
+| ---: | ---: | ---: | ---: |
+| 3.0 | 0.251 / 0.433 m | 2.512 s | 1.906 m/s³ |
+| 4.5 | 0.205 / 0.380 m | 2.866 s | 2.003 m/s³ |
+| 6.0 | 0.184 / 0.357 m | 2.301 s | 1.977 m/s³ |
+| 7.5 | 0.168 / 0.342 m | 2.332 s | 2.036 m/s³ |
+
+가중치 7.5에서 좌측 횡오차 RMS와 p95가 일반 추종 목표 안에 들어왔다. 우측 재실행의 횡오차 RMS와 p95는 0.153·0.272 m, 요청 모델 유지는 2.433초였다. 우측 횡 jerk p95는 1.833→1.939 m/s³였다. 이 값들은 같은 반경에서 가중치를 고른 개발 결과다. 독립 경로에서는 이 설정으로 좌우 추종, 복합 가속, 활성 모델과 마감을 확인한다. 원본은 `trials/b65_left_r{12,13,14}_tune01_dynamic_pacejka/`, `trials/b65_right_r14_tune01_dynamic_pacejka/`에 있다.
 
 이 결과는 좌우 B6 정상 선회의 페이즈 5 튜닝 기록이다. 페이즈 6은 동결한 참조·초기조건·종방향 PI에서 새 좌우 및 한계 기동 주행을 사용하고 `|ay| 6.0–8.0 m/s²`, `ax −6.0–+4.0 m/s²`의 실제 도달 구간과 제어기 성능을 확인한다. [페이즈 5·6 시험과 종료 기준](25-pacejka-lateral-mpc-phase-plan.md)
 
