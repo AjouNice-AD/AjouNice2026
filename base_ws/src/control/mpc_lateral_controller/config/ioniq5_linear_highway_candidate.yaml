@@ -19,7 +19,7 @@ mpc:
   weight_heading: 2.0
   weight_lateral: 3.0
   weight_steer: 0.1
-  weight_steer_rate: 0.45
+  weight_steer_rate: 5.0
   weight_terminal: 3.0
 publish_reserve_ms: 1.0
 safety:

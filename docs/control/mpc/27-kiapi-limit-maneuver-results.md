@@ -60,3 +60,13 @@ Highway_1의 같은 포장 차로와 종방향 PI로 차량을 정지 상태에�
 두 MPC의 주행 타이밍에서 20 ms 마감 초과와 무효 발행은 0건이었다. 목표 속도를 유지한 구간의 시각 정합된 조향은 두 MPC에서 각각 요청한 다이나믹 모델로 계산됐다. [선형 고속 설정](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_linear_highway_candidate.yaml) · [Pacejka 고속 설정](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_pacejka_highway_candidate.yaml)
 
 ![같은 직선의 기준·실측 140 km/h 속도와 중심선 횡오차](figures/highway-140-stock-pi.svg)
+
+### 140 km/h 차로 내 횡이동
+
+초기 설정의 조향 변화 가중치 0.45에서는 참조 횡이동 0.15 m와 0.05 m에서 두 MPC 모두 비상제동 예상 포락선이 확인된 포장 폭을 넘어 중단했다. 선형의 0.05 m 중단 시점에 기준 경로와 실제 위치는 약 1.7 mm 차이였고, 독립 Competition 요율은 −1.78°/s였다. 실제 조향 출력과 바퀴각으로 확인한 유효 순수 지연은 기존 33.5 ms 가정과 비슷했다. 가드와 조향 지연은 같은 값으로 두고 조향 변화 가중치를 5.0으로 높였다.
+
+0.05 m 횡이동에서 두 MPC가 140 km/h로 차로 내 복귀까지 완료했다. 공통 진행거리 s521.23–658.94 m의 138점에 대한 참조 횡오차 RMS는 **PP 26.26 mm, 선형 3.24 mm, Pacejka 1.73 mm**였다. 목표속도 연속 유지시간은 차례로 **5.066·5.002·5.001초**였다. 선형·Pacejka의 주행 중 발행 지연 p99는 **0.218·0.458 ms**였고 마감 초과는 0건이었다. 패키지의 고속 후보 설정은 이 시험의 값이다.
+
+![140 km/h에서 5 cm 횡이동을 준 기준 경로와 실측 응답](figures/highway-140-shape-005.svg)
+
+정속 직선 초기 설정 원본은 `highway_trials/h140_same_stockpi_eval01_*`에 있다. 가중치 5.0의 두 결과는 `highway_trials/h140_steering005_r02_retry_*`에 있고, 같은 참조의 PP 원본은 `highway_trials/h140_steering005_eval01_pp`다. 비교 시계열과 시간 채점은 `highway_design/analysis/h140_steering005_r02_final/`에 있다.
