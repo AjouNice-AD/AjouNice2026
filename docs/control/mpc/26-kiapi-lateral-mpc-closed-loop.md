@@ -108,7 +108,7 @@ r09 실험은 `mpc/mixed_speed_preview`로 속도 지원 범위에 들어오는 
 
 r09 좌우 B6에서는 PP와 두 MPC의 구간 중앙 종속도가 모두 51.92–51.94 km/h였다. 차체 횡속도 중앙값의 크기는 PP 0.408–0.414 m/s, 선형 0.418–0.430 m/s, Pacejka 0.418–0.422 m/s였다. 동일한 참조 곡률 크기 0.02857 m⁻¹에서 GT 궤적 곡률 중앙값의 크기는 PP 0.02815–0.02841 m⁻¹, 선형 0.02857 m⁻¹, Pacejka 0.02835–0.02850 m⁻¹였다. 좌측의 횡오차 RMS는 PP 0.424 m, 선형 0.111 m, Pacejka 0.183 m였다. 횡 jerk p95는 차례대로 1.62·2.10·1.42 m/s³였다. 구간과 시점에 따른 차이는 `analysis/b60_{left,right}_r09_triplet_r01/`의 telemetry SVG와 native 표본에서 확인할 수 있다.
 
-패키지의 중속 시험 후보는 혼합 미리보기를 켠 r09다. 선형 20단계와 Pacejka 24단계, 0.05초 예측 간격과 1.35 조향 변화 가중치를 적용한다. 별도의 B6.5 좌우에서 두 모델의 유지, 경로 종료와 50 Hz 발행을 재확인했다. [선형 후보 YAML](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_linear_kiapi_medium_candidate.yaml) · [Pacejka 후보 YAML](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_pacejka_kiapi_medium_candidate.yaml) · [B6.5 재검증](27-kiapi-limit-maneuver-results.md#혼합-감속-미리보기를-켠-r09)
+혼합 미리보기 후보는 선형 20단계와 Pacejka 24단계, 0.05초 예측 간격과 1.35 조향 변화 가중치를 적용한다. 두 모델의 초기 r09는 B6.5 좌우에서 유지, 경로 종료와 50 Hz 발행을 재확인했다. [r09 B6.5 재검증](27-kiapi-limit-maneuver-results.md#혼합-감속-미리보기를-켠-r09)
 
 ### Pacejka 좌측 B6.5 횡오차 비용 진단
 
@@ -121,7 +121,9 @@ r09 좌우 B6에서는 PP와 두 MPC의 구간 중앙 종속도가 모두 51.92�
 | 6.0 | 0.184 / 0.357 m | 2.301 s | 1.977 m/s³ |
 | 7.5 | 0.168 / 0.342 m | 2.332 s | 2.036 m/s³ |
 
-가중치 7.5에서 좌측 횡오차 RMS와 p95가 일반 추종 목표 안에 들어왔다. 우측 재실행의 횡오차 RMS와 p95는 0.153·0.272 m, 요청 모델 유지는 2.433초였다. 우측 횡 jerk p95는 1.833→1.939 m/s³였다. 이 값들은 같은 반경에서 가중치를 고른 개발 결과다. 독립 경로에서는 이 설정으로 좌우 추종, 복합 가속, 활성 모델과 마감을 확인한다. 원본은 `trials/b65_left_r{12,13,14}_tune01_dynamic_pacejka/`, `trials/b65_right_r14_tune01_dynamic_pacejka/`에 있다.
+가중치 7.5에서 좌측 횡오차 RMS와 p95가 일반 추종 목표 안에 들어왔다. 우측 재실행의 횡오차 RMS와 p95는 0.153·0.272 m, 요청 모델 유지는 2.433초였다. 우측 횡 jerk p95는 1.833→1.939 m/s³였다. 이 값들은 같은 반경에서 가중치를 고른 개발 결과다. 원본은 `trials/b65_left_r{12,13,14}_tune01_dynamic_pacejka/`, `trials/b65_right_r14_tune01_dynamic_pacejka/`에 있다.
+
+R34 좌우 보류 경로에서 확인한 설정을 고정 경로용 중속 후보로 패키지에 넣었다. 선형은 r09, Pacejka는 횡오차 가중치 7.5의 r14다. [선형 후보 YAML](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_linear_kiapi_medium_candidate.yaml) · [Pacejka 후보 YAML](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_pacejka_kiapi_medium_candidate.yaml) · [별도 R34 평가](27-kiapi-limit-maneuver-results.md)
 
 이 결과는 좌우 B6 정상 선회의 페이즈 5 튜닝 기록이다. 페이즈 6은 동결한 참조·초기조건·종방향 PI에서 새 좌우 및 한계 기동 주행을 사용하고 `|ay| 6.0–8.0 m/s²`, `ax −6.0–+4.0 m/s²`의 실제 도달 구간과 제어기 성능을 확인한다. [페이즈 5·6 시험과 종료 기준](25-pacejka-lateral-mpc-phase-plan.md)
 

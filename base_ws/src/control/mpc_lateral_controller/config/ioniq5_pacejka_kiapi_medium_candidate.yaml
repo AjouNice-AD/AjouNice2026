@@ -18,7 +18,7 @@ mpc:
   tail_block_steps: 1
   weight_front_lateral: 0.0
   weight_heading: 2.0
-  weight_lateral: 3.0
+  weight_lateral: 7.5
   weight_steer: 0.1
   weight_steer_rate: 1.35
   weight_terminal: 3.0
