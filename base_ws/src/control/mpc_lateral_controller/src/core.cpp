@@ -981,10 +981,18 @@ public:
       result.failure_reason = failures.state;
       return end();
     }
-    const bool dynamic = s_.model != "kinematic" && projection.direction > 0 &&
-      state.vy_valid && state.vx >= threshold &&
-      std::all_of(preview_.begin(), preview_.end(),
-        [&](const Preview & value) {return value.speed >= dynamic_min;});
+    int dynamic_steps = 0;
+    if (s_.model != "kinematic" && projection.direction > 0 &&
+      state.vy_valid && state.vx >= threshold)
+    {
+      const auto first_low_speed = std::find_if(preview_.begin(), preview_.end(),
+        [dynamic_min](const Preview & value) {return !(value.speed >= dynamic_min);});
+      if (s_.mixed_speed_preview || first_low_speed == preview_.end()) {
+        // A later rise in planned speed cannot re-enter the dynamic model in this rollout.
+        dynamic_steps = static_cast<int>(first_low_speed - preview_.begin());
+      }
+    }
+    const bool dynamic = dynamic_steps > 0;
     bool use_nonlinear = dynamic && nonlinear_.has_value();
     result.active_model = dynamic ? s_.model : "kinematic";
     if (pacejka && s_.pacejka_max_yaw_bias_radps2 > 0.0) {
@@ -1012,9 +1020,10 @@ public:
       dynamic == dynamic_active_ && use_nonlinear == nonlinear_active_);
     const double rate_weight = steerRateWeight(s_, state.vx);
     const bool recover_anchor = use_nonlinear && pacejka && s_.pacejka_recover_warm_start;
-    bool cost_ready = buildCost(initial, projection.direction, dynamic, use_nonlinear, rate_weight) ||
+    bool cost_ready = buildCost(initial, projection.direction, dynamic_steps, use_nonlinear, rate_weight) ||
       (recover_anchor && recoverPacejkaAnchor(
-        initial, projection.direction, rate_weight, first_change, next_change, start, budget, result));
+        initial, projection.direction, dynamic_steps, rate_weight,
+        first_change, next_change, start, budget, result));
     if (!cost_ready && use_nonlinear && s_.pacejka_linear_support_fallback &&
       elapsedSeconds(start) < budget)
     {
@@ -1023,7 +1032,7 @@ public:
       use_nonlinear = false;
       result.active_model = "dynamic";
       prepareWarmStart(tick_dt, first_change, next_change, dynamic_active_ && !nonlinear_active_);
-      cost_ready = buildCost(initial, projection.direction, true, false, rate_weight);
+      cost_ready = buildCost(initial, projection.direction, dynamic_steps, false, rate_weight);
     }
     if (!cost_ready) {
       result.failure_reason = use_nonlinear ? failures.nominal : "nonfinite_mpc_matrices";
@@ -1052,9 +1061,9 @@ public:
       command_[0] = boundSteering(command_[0], previous_command_, first_change);
     }
     double qp_step_fraction = 1.0;
-    if (use_nonlinear && !checkNonlinearSolution(initial, command_, start, budget)) {
+    if (use_nonlinear && !checkNonlinearSolution(initial, command_, dynamic_steps, start, budget)) {
       if (!pacejka || !backtrackPacejka(
-          initial, first_change, next_change, start, budget, qp_step_fraction))
+          initial, dynamic_steps, first_change, next_change, start, budget, qp_step_fraction))
       {
         result.failure_reason = pacejka && elapsedSeconds(start) >= budget ?
           "solver_deadline" : failures.solution;
@@ -1287,11 +1296,11 @@ private:
   // Re-roll the proposed sequence before publication. The QP linearization can
   // otherwise predict a supported slip even when the nonlinear rollout leaves it.
   bool checkNonlinearSolution(
-    ModelVector state, const Eigen::VectorXd & sequence, const Clock::time_point start,
-    const double budget)
+    ModelVector state, const Eigen::VectorXd & sequence, const int dynamic_steps,
+    const Clock::time_point start, const double budget)
   {
     const bool watch_deadline = s_.model == "dynamic_pacejka";
-    for (int k = 0; k < s_.horizon_steps; ++k) {
+    for (int k = 0; k < dynamic_steps; ++k) {
       if (watch_deadline && elapsedSeconds(start) >= budget) {
         return false;
       }
@@ -1325,7 +1334,7 @@ private:
   }
 
   bool recoverPacejkaAnchor(
-    const ModelVector & initial, const int direction, const double rate_weight,
+    const ModelVector & initial, const int direction, const int dynamic_steps, const double rate_weight,
     const double first_change, const double next_change, const Clock::time_point start,
     const double budget, Result & result)
   {
@@ -1336,9 +1345,9 @@ private:
     }
 
     // Changing future commands cannot fix unsupported slip at the current applied angle.
-    // Reuse the full nonlinear rollout to test each alternate within the same signed bounds.
+    // Test each alternate on the same modeled prefix and within the same signed bounds.
     warm_.setConstant(previous_command_);
-    if (buildCost(initial, direction, true, true, rate_weight, &deadline)) {
+    if (buildCost(initial, direction, dynamic_steps, true, rate_weight, &deadline)) {
       result.pacejka_anchor_retry = 1;
       return true;
     }
@@ -1347,7 +1356,7 @@ private:
     }
     warm_.setZero();
     boundSequence(warm_, 0.5 * first_change, 0.5 * next_change);
-    if (!buildCost(initial, direction, true, true, rate_weight, &deadline)) {
+    if (!buildCost(initial, direction, dynamic_steps, true, rate_weight, &deadline)) {
       return false;
     }
     result.pacejka_anchor_retry = 2;
@@ -1355,7 +1364,7 @@ private:
   }
 
   bool backtrackPacejka(
-    const ModelVector & initial, const double first_change, const double next_change,
+    const ModelVector & initial, const int dynamic_steps, const double first_change, const double next_change,
     const Clock::time_point start, const double budget, double & qp_step_fraction)
   {
     // The anchor used for linearization must itself be admissible, without projection.
@@ -1367,7 +1376,7 @@ private:
       }
       last = warm_[move];
     }
-    if (!checkNonlinearSolution(initial, warm_, start, budget)) {
+    if (!checkNonlinearSolution(initial, warm_, dynamic_steps, start, budget)) {
       return false;
     }
 
@@ -1377,7 +1386,7 @@ private:
       trial_ = warm_ + fraction * (command_ - warm_);
       // The constraints are convex. Reapply the bounds for floating-point roundoff.
       boundSequence(trial_, first_change, next_change);
-      if (checkNonlinearSolution(initial, trial_, start, budget)) {
+      if (checkNonlinearSolution(initial, trial_, dynamic_steps, start, budget)) {
         command_.swap(trial_);
         qp_step_fraction = fraction;
         return true;
@@ -1413,13 +1422,11 @@ private:
     return output;
   }
 
-  bool buildCost(ModelVector base, const int direction, const bool dynamic, const bool use_nonlinear,
+  bool buildCost(ModelVector base, const int direction, const int dynamic_steps, const bool use_nonlinear,
     const double steer_rate_weight, const Clock::time_point * deadline = nullptr)
   {
     const double dt = s_.prediction_dt_s;
     const double front_arm = direction * (s_.wheelbase_m + s_.front_overhang_m);
-    const double steer_weight = use_nonlinear && s_.pacejka_weight_steer > 0.0 ?
-      s_.pacejka_weight_steer : s_.weight_steer;
     const double linear_yaw_offset = use_nonlinear ? 0.0 : s_.linear_body_yaw_moment_offset_m;
     ModelVector nominal = base;
     sensitivity_.setZero();
@@ -1429,10 +1436,12 @@ private:
       if (deadline && Clock::now() >= *deadline) {
         return false;
       }
-      const Model model = makeModel(s_, preview_[k], direction, dynamic, linear_yaw_offset);
+      const bool dynamic_stage = k < dynamic_steps;
+      const bool nonlinear_stage = dynamic_stage && use_nonlinear;
+      const Model model = makeModel(s_, preview_[k], direction, dynamic_stage, linear_yaw_offset);
       const double known_steering = delayedCommand(k);
       RolloutStep discrete;
-      if (use_nonlinear) {
+      if (nonlinear_stage) {
         const double anchor_steering = known_steering + delayed_weights_.dot(warm_);
         if (!nonlinear_->step(preview_[k], nominal, anchor_steering, discrete, yaw_bias_)) {
           return false;
@@ -1462,6 +1471,8 @@ private:
         addStateCost(front_row, front_offset, s_.weight_front_lateral * dt * terminal);
       }
       const int move = first_steps_[k];
+      const double steer_weight = nonlinear_stage && s_.pacejka_weight_steer > 0.0 ?
+        s_.pacejka_weight_steer : s_.weight_steer;
       hessian_(move, move) += 2.0 * steer_weight * dt;
       linear_[move] -= 2.0 * steer_weight * dt * model.feedforward;
     }

@@ -385,6 +385,39 @@ TEST(MpcCore, UsesPacejkaWithActuatorAndLeavesLowSpeedToKinematic)
   EXPECT_EQ(slow.active_model, "kinematic");
 }
 
+TEST(MpcCore, MixedSpeedPreviewKeepsPacejkaOnlyForTheSupportedPrefix)
+{
+  auto settings = synthetic_pacejka_settings();
+  auto path = straight_reference(6.0);
+  for (auto & point : path) {
+    if (point.x >= 6.0) {
+      point.velocity_mps = 2.0;
+    }
+  }
+  VehicleState state{5.0, 0.05, 0.005, 6.0, 0.0, 0.0};
+
+  const auto standard = Controller(settings).step(path, state, 0.02, 0.06);
+  ASSERT_TRUE(standard.valid) << standard.failure_reason;
+  EXPECT_EQ(standard.active_model, "kinematic");
+
+  settings.mixed_speed_preview = true;
+  const auto mixed = Controller(settings).step(path, state, 0.02, 0.06);
+  ASSERT_TRUE(mixed.valid) << mixed.failure_reason;
+  EXPECT_EQ(mixed.active_model, "dynamic_pacejka");
+  EXPECT_LT(mixed.steering_rad, 0.0);
+
+  // An unsupported first-stage slip still fails even with a kinematic tail.
+  state.vy = 2.0;
+  const auto unsupported = Controller(settings).step(path, state, 0.02, 0.06);
+  EXPECT_FALSE(unsupported.valid);
+  EXPECT_EQ(unsupported.failure_reason, "pacejka_nominal_outside_support");
+
+  state.vx = 2.0;
+  const auto slow = Controller(settings).step(path, state, 0.02, 0.06);
+  ASSERT_TRUE(slow.valid) << slow.failure_reason;
+  EXPECT_EQ(slow.active_model, "kinematic");
+}
+
 TEST(MpcCore, PacejkaRejectsUnsupportedSpeedStateAndInitialSlip)
 {
   auto settings = synthetic_pacejka_settings();

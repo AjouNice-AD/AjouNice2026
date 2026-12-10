@@ -80,6 +80,14 @@ r07의 `pacejka/linear_support_fallback`은 기본값이 꺼진 선택 기능이
 
 두 모델의 네 주행에서 4,660개의 ROS 타이밍 프레임을 확인했다. 20 ms 마감 초과와 주행 중 무효 플래그는 0건이었다. 좌우 추종과 조향 변화율을 함께 보고 r08 호라이즌을 중속 한계 시험에 사용한다. [선형 r08 설정](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_linear_kiapi_medium_candidate.yaml) · [Pacejka r08 설정](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_pacejka_kiapi_medium_candidate.yaml)
 
+### 감속 미리보기의 모델 전환
+
+r08의 예측 호라이즌이 48 km/h 아래의 감속점을 처음 포함했을 때 실제 차속은 약 51.95 km/h였다. 우측 B6에서 선형은 s=158.57 m, Pacejka는 s=155.53 m에서 키네마틱 모델로 전환했다. 이어지는 0.12초 전후의 조향 명령 차이는 각각 1.56°와 1.24°였다. 이 전환은 운행 중 실제 감속이 시작되기 전에 일어났다.
+
+r09 실험은 `mpc/mixed_speed_preview`로 속도 지원 범위에 들어오는 예측 시작 구간에 다이나믹 모델을 유지했다. 예정 속도가 지원 하한에 도달한 뒤에는 키네마틱으로 이어서 느려지는 속도를 그대로 예측했다. Pacejka의 예측 및 해 검증은 다이나믹 구간에서 기존 슬립 한계를 사용한다. [예측 모델 선택과 슬립 검증](../../../base_ws/src/control/mpc_lateral_controller/src/core.cpp)
+
+우측 B6의 Pacejka 횡오차 RMS는 r08 0.101 m, r09 0.103 m였다. 실제 조향 변화율 p95는 4.11→1.73°/s, 횡 jerk p95는 2.36→1.80 m/s³로 감소했다. 같은 오른쪽 가속 기동에서 Pacejka가 채점 구간의 40개 조향 명령에 모두 사용됐고 횡 jerk p95는 4.20→0.94 m/s³로 내려갔다. 종횡가속 동시 유지는 0.335→0.466초로 늘었다. 이 반복에는 원인을 찾는 데 사용한 같은 우측 기동을 썼다. [독립 한계 평가의 r08 원본](27-kiapi-limit-maneuver-results.md)
+
 이 결과는 좌우 B6 정상 선회의 페이즈 5 튜닝 기록이다. 페이즈 6은 동결한 참조·초기조건·종방향 PI에서 새 좌우 및 한계 기동 주행을 사용하고 `|ay| 6.0–8.0 m/s²`, `ax −6.0–+4.0 m/s²`의 실제 도달 구간과 제어기 성능을 확인한다. [페이즈 5·6 시험과 종료 기준](25-pacejka-lateral-mpc-phase-plan.md)
 
 원본 및 분석 경로는 저장소 기준 `artifacts/evaluation/mpc_phase1_campaign_20261210/phase5_closed_loop/` 아래에 있다. 개별 원본은 표의 다섯 trial 폴더에 보존했다. `analysis/b60_left_phase5_horizon_comparison01/summary.json`에서 다섯 조건의 비교와 ROS 원본 해시를 확인할 수 있다. PP·선형 H20·Pacejka H30의 얇은 궤적·구간 확대·진행거리 텔레메트리 SVG는 `analysis/b60_left_phase5_triplet01/4c45e34e73/`에 있다. 현 시점의 계산을 재현하려면 phase5 폴더에서 다음 명령을 사용한다.

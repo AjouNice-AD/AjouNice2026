@@ -64,6 +64,8 @@ struct Settings
   double cf_nprad{0.0};
   double cr_nprad{0.0};
   double dynamic_min_speed_mps{5.0};
+  // Keep the supported dynamic prefix when the preview later drops below its speed floor.
+  bool mixed_speed_preview{false};
   // Effective yaw-moment arm for the linear bicycle. The slip geometry still uses lf/lr.
   double linear_body_yaw_moment_offset_m{0.0};
 

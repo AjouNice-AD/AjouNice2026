@@ -185,6 +185,7 @@ private:
     param("mpc/fine_steering_steps", settings_.fine_steering_steps);
     param("mpc/tail_block_steps", settings_.tail_block_steps);
     param("mpc/dynamic_min_speed_mps", settings_.dynamic_min_speed_mps);
+    param("mpc/mixed_speed_preview", settings_.mixed_speed_preview);
     if (settings_.model == "dynamic_lut") {
       param("tire_lut/min_speed_mps", settings_.tire_lut_min_speed_mps);
       param("tire_lut/max_speed_mps", settings_.tire_lut_max_speed_mps);
