@@ -59,6 +59,8 @@ Pacejka 좌측의 구간 횡오차 p95 0.433 m와 RMS 0.251 m는 일반 추종 �
 
 좌측 두 MPC는 RMS 0.20 m 안에 들었고, p95는 일반 추종 목표 0.35 m보다 각각 0.020·0.032 m 컸다. 좌측 선형의 수집기 정착 후 유지는 2.77초로 3초 기준에 미달했다. 주행 중 고유 타이밍 4,763개에서 20 ms 마감 초과는 0건이었다. 선형과 Pacejka의 발행 p99는 각각 0.237–0.243 ms와 0.543–0.623 ms였다. 원본은 `trials/b65_r34_{left,right}_final01_*`, 오버레이는 `analysis/b65_r34_{left,right}_final01/`에 있다.
 
+PP가 정차하기 전 같은 진행거리와 실측 속도에서 비교하면 좌측 17점의 RMS는 PP 0.566 m, 선형 0.342 m, Pacejka 0.325 m였다. 우측 33점은 0.536·0.299·0.282 m였다. 쌍별 최고 실측 속도 차는 0.17 km/h였다. 이 지점들은 PP가 경로를 이탈하기 전의 선회 진입을 포함한다.
+
 [R34 좌회전 확대 SVG](figures/kiapi-b65-r34-left-tracking.svg) · [R34 우회전 확대 SVG](figures/kiapi-b65-r34-right-tracking.svg)
 
 ## 반경 35 m, 목표 횡가속도 6.75 m/s²
@@ -145,7 +147,7 @@ R40→R28의 7.0 m/s² 좌회전에서는 두 MPC가 곡률 전환 전 약 1.17�
 | 우 | 선형 r09 | 0.769 s | 0.049 m | 1.982 m/s³ |
 | 우 | Pacejka r14 | 0.800 s | 0.105 m | 1.537 m/s³ |
 
-네 MPC 기록의 주행 타이밍 4,099개에서 20 ms 마감 초과는 0건이었다. 원본은 우측 `combined_trials/c60_axp05_long_r_final01_*`, 좌측 r14 `combined_trials/c60_axp05_long_l_final02_dynamic_pacejka/`에 있다.
+좌우 각각 0.25 m 간격의 공통 진행거리 71점에서 PP 대비 두 MPC의 실제 속도 차는 최대 0.10 km/h였다. 이 공통점에서 횡오차 RMS는 표와 반올림 수준에서 일치했다. 네 MPC 기록의 주행 타이밍 4,099개에서 20 ms 마감 초과는 0건이었다. 원본은 우측 `combined_trials/c60_axp05_long_r_final01_*`, 좌측 r14 `combined_trials/c60_axp05_long_l_final02_dynamic_pacejka/`에 있다.
 
 [좌 궤적 확대](figures/kiapi-b60-accel-left-final-tracking.svg) · [좌 종횡가속](figures/kiapi-b60-accel-left-final.svg) · [우 궤적 확대](figures/kiapi-b60-accel-right-final-tracking.svg) · [우 종횡가속](figures/kiapi-b60-accel-right-final.svg)
 
