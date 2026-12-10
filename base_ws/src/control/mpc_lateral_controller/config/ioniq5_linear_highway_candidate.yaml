@@ -1,0 +1,76 @@
+control_limits:
+  max_accel_cmd: 1.0
+  max_brake_cmd: 1.0
+control_rate_hz: 50.0
+kinematic_velocity_scale_to_mps: 1.0
+logging:
+  status_period_s: 1.0
+mpc:
+  dynamic_min_speed_mps: 20.833333333333332
+  fine_steering_steps: 0
+  horizon_steps: 20
+  model: dynamic
+  prediction_dt_s: 0.05
+  solver_eps_abs: 1.0e-05
+  solver_eps_rel: 1.0e-05
+  solver_max_iter: 750
+  tail_block_steps: 1
+  weight_front_lateral: 0.0
+  weight_heading: 2.0
+  weight_lateral: 3.0
+  weight_steer: 0.1
+  weight_steer_rate: 0.45
+  weight_terminal: 3.0
+publish_reserve_ms: 1.0
+safety:
+  future_stamp_tolerance_s: 0.1
+  lateral_valid_timeout_s: 0.2
+  min_points: 3
+  state_source_timeout_s: 0.5
+  state_timeout_s: 0.5
+  steering_timeout_s: 0.5
+  stop_brake_cmd: 1.0
+  trajectory_source_timeout_s: 3600.0
+  trajectory_timeout_s: 3600.0
+shadow: false
+solver_budget_ms: 8.0
+topics:
+  controller_valid: /control/autoware/controller_valid
+  ctrl_cmd: /ctrl_cmd
+  failure_reason: /control/autoware/failure_reason
+  kinematic_state: /localization/control_kinematic_state
+  steering_cmd: /control/command/steering
+  target_point: /control/autoware/target_point
+  trajectory: /planning/trajectory
+vehicle:
+  base_link_height_above_ground_m: 0.3705
+  body_yaw_moment_offset_m: -0.8414467473891736
+  cf_nprad: 224552.74027500174
+  cr_nprad: 533313.2111475009
+  front_overhang_m: 0.845
+  height_m: 1.6
+  iz_kgm2: 9539
+  length_m: 4.635
+  lf_m: 1.698
+  lr_m: 1.302
+  mass_kg: 1906.4
+  max_steer_rad: 0.6981317007977318
+  max_steer_rate_radps: 0.7853981633974483
+  max_wheel_angle_deg: 40.0
+  min_turning_radius_m: 5.87
+  name: 2023_Hyundai_ioniq5
+  rear_overhang_m: 0.79
+  steer_delay_s: 0.0335
+  steer_tau_s: 0.0
+  tire_outer_diameter_m: 0.741
+  wheel_radius_m: 0.3705
+  wheelbase_m: 3.0
+  width_m: 1.892
+vy_estimator:
+  max_abs_mps: 4.0
+  max_interval_s: 0.12
+  min_consistent_samples: 3
+  time_constant_s: 0.1
+  use_cg_twist: true
+  use_native_cg_hold: false
+  yaw_rate_filter_tau_s: 0.02

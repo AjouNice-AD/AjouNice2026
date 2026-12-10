@@ -211,3 +211,20 @@ MATLAB 운동 정규화를 포함한 세 번째 적합에서 보류 B32의 0.5�
 차체 운동 적합은 `export_pacejka_motion.py`에 해시를 기록한 `--source-fit`, 확장한 `--support-yaml`, 독립 횡력 `--prior-yaml`, 식별한 `--mass-kg` 및 `--iz-kgm2`를 넣어 학습 창 `.mat`을 만들고, MATLAB headless에서 `fit_pacejka_motion(matPath, outputDir, 0.3)`를 실행한다. 현재 데이터에는 0.5초 창 964개와 1.0초 창 898개를 사용했다. 동일한 원본과 설정에서 생성한 YAML이 바이트 단위로 일치했다.
 
 실험 원본과 그림은 이 PC의 `artifacts/evaluation/mpc_pacejka_matlab_20261210/weighted/` 및 `artifacts/evaluation/mpc_pacejka_20261210/matlab_weighted_holdout/`에 있다. 축별 그래프는 `heldout_axle_force.png`, 차체 예측 그래프는 `heldout_vehicle_rollout.png`, 정확한 값과 보류 집합은 `pacejka_fit.json`에서 확인할 수 있다.
+
+## 고슬립 전륜 재적합과 독립 검증
+
+기존 R35 두 기록을 분리했다. 진입을 완만하게 한 기록의 고슬립 원본 47점은 MATLAB Optimization Toolbox `lsqnonlin` 적합에 썼다. 더 넓은 포장 보호 범위에서 확인한 나머지 기록은 적합에 넣지 않았다. 두 기록 모두 원본 Ego와 Competition 요율의 고유 계기 시각이 정확히 일치하는 표본을 사용했다. 횡력은 조향으로 차체 축에 투영하기 전의 앞차축 두 바퀴 횡력 합이고, 슬립각은 실제 조향과 CG 횡속도·요율로 계산했다.
+
+![독립 고슬립 기록의 전륜 횡력과 동결·재적합 Pacejka 곡선](figures/kiapi-high-slip-front-force.svg)
+
+| 독립 속도·슬립 범위 | 유효 표본 | r02 횡력 RMS | 고슬립 후보 횡력 RMS |
+| --- | ---: | ---: | ---: |
+| 기존 4.5° 이하 | 25 | 488 N | 327 N |
+| 4.5° 초과에서 새 적합 범위 10.07°까지 | 43 | 1,028 N, 외삽 | 256 N |
+
+고슬립 후보의 전륜 횡력은 유효 슬립각 **6.10°에서 약 8.86 kN**으로 최대였고, 더 큰 슬립에서 감소했다. 이 값은 해당 속도와 주행 상태에서 확인한 전륜 곡선의 범위다. 부호가 반대인 원선회에는 기존 4.5° 범위를 유지했다.
+
+MPC를 연결하지 않고, 고슬립 독립 기록의 초기 실측 상태와 이후 실제 조향·종속도를 사용했다. 0.5초 예측의 지원 범위에 들어온 창은 r02에서 **0/9**, 새 후보에서 **5/9**였고 새 후보의 종점 헤딩 RMS는 **0.187°**였다. 같은 예비 정상 선회의 기존 운영 범위도 재검산했다. B6.5 1초 공통 창 43개의 횡위치 RMS는 r02 **0.102 m**, 고슬립 후보 **0.116 m**, 헤딩 RMS는 **0.408° → 0.713°**였다. 표준 중속 설정에는 기존 r02를 사용하고, 고슬립 적합은 관측 범위와 적용 한계의 근거로 남겼다.
+
+원본 파생 CSV와 분할 해시는 캠페인의 `phase5_closed_loop/late_entry_limit_diagnostic/r02/`에 있다. MATLAB 계수 및 고슬립 검증은 `phase3_matlab/high_slip_refit_r03/`, 기존 영역 재검산은 `phase4_open_loop/reserve_high_slip_candidate_r03/`에 있다.

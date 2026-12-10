@@ -6,6 +6,8 @@
 
 KIAPI 반경 35 m의 중속 정상 선회에 [선형 후보](config/ioniq5_linear_kiapi_medium_candidate.yaml)와 [Pacejka 후보](config/ioniq5_pacejka_kiapi_medium_candidate.yaml)를 사용했다. 시험의 예측 간격은 0.05초이고 호라이즌은 선형 20단계, Pacejka 24단계다. `mpc_pi.launch`를 사용할 때 `mpc_config`, `model`, `horizon_steps`를 후보에 맞춰 지정한다. 실측 모델 사용 범위와 호라이즌별 조향 변화율은 폐루프 기록에 있다. [KIAPI 폐루프 튜닝](../../../../docs/control/mpc/26-kiapi-lateral-mpc-closed-loop.md)
 
+Highway_1의 140 km/h 직선에는 별도 [선형 고속 후보](config/ioniq5_linear_highway_candidate.yaml)와 [Pacejka 고속 후보](config/ioniq5_pacejka_highway_candidate.yaml)를 사용했다. 두 후보 모두 20단계 × 0.05초다. 고속의 지원 범위와 실제 조향·정지 조건은 시험 기록에 있다. [한계 기동과 고속 시험](../../../../docs/control/mpc/27-kiapi-limit-maneuver-results.md)
+
 | `model` | 검증에 사용한 `mpc_config` |
 | --- | --- |
 | `dynamic` | [`config/ioniq5_linear_kc922_trial.yaml`](config/ioniq5_linear_kc922_trial.yaml) |
