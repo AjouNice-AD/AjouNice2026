@@ -9,6 +9,7 @@ mpc:
   dynamic_min_speed_mps: 13.333333333333332
   fine_steering_steps: 0
   horizon_steps: 20
+  mixed_speed_preview: true
   model: dynamic
   prediction_dt_s: 0.05
   solver_eps_abs: 1.0e-05

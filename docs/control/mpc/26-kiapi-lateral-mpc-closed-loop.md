@@ -78,7 +78,7 @@ r07의 `pacejka/linear_support_fallback`은 기본값이 꺼진 선택 기능이
 | 우 | 선형 r08 H20 | 0.099 m | 1.58° | 6.38°/s | 0.230 ms |
 | 우 | Pacejka r08 H24 | 0.101 m | 0.90° | 4.11°/s | 0.624 ms |
 
-두 모델의 네 주행에서 4,660개의 ROS 타이밍 프레임을 확인했다. 20 ms 마감 초과와 주행 중 무효 플래그는 0건이었다. 좌우 추종과 조향 변화율을 함께 보고 r08 호라이즌을 중속 한계 시험에 사용한다. [선형 r08 설정](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_linear_kiapi_medium_candidate.yaml) · [Pacejka r08 설정](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_pacejka_kiapi_medium_candidate.yaml)
+두 모델의 네 주행에서 4,660개의 ROS 타이밍 프레임을 확인했다. 20 ms 마감 초과와 주행 중 무효 플래그는 0건이었다. 좌우 추종과 조향 변화율을 함께 보고 r08 호라이즌을 초기 중속 한계 시험에 사용했다.
 
 ### 감속 미리보기의 모델 전환
 
@@ -107,6 +107,8 @@ r09 실험은 `mpc/mixed_speed_preview`로 속도 지원 범위에 들어오는 
 좌측 r10의 횡오차 RMS는 선형 0.130 m, Pacejka 0.200 m였고 횡 jerk p95는 2.20·1.57 m/s³였다. 우측에서는 4.0으로 높여도 두 모델의 횡 jerk p95가 PP보다 각각 22%·14% 높았다. 이 세 단계의 결과는 조향 가중치에 따른 추종과 조향의 절충을 보여 준다. 추가 독립 비교에는 횡오차와 조향 변화율이 함께 낮았던 1.35의 r09를 사용했다. 분석 원본은 `analysis/b60_right_r{09,10}_triplet_r01`, `analysis/b60_right_r11_triplet_r02`, `analysis/b60_left_r10_triplet_r01`에 있다.
 
 r09 좌우 B6에서는 PP와 두 MPC의 구간 중앙 종속도가 모두 51.92–51.94 km/h였다. 차체 횡속도 중앙값의 크기는 PP 0.408–0.414 m/s, 선형 0.418–0.430 m/s, Pacejka 0.418–0.422 m/s였다. 동일한 참조 곡률 크기 0.02857 m⁻¹에서 GT 궤적 곡률 중앙값의 크기는 PP 0.02815–0.02841 m⁻¹, 선형 0.02857 m⁻¹, Pacejka 0.02835–0.02850 m⁻¹였다. 좌측의 횡오차 RMS는 PP 0.424 m, 선형 0.111 m, Pacejka 0.183 m였다. 횡 jerk p95는 차례대로 1.62·2.10·1.42 m/s³였다. 구간과 시점에 따른 차이는 `analysis/b60_{left,right}_r09_triplet_r01/`의 telemetry SVG와 native 표본에서 확인할 수 있다.
+
+패키지의 중속 시험 후보는 혼합 미리보기를 켠 r09다. 선형 20단계와 Pacejka 24단계, 0.05초 예측 간격과 1.35 조향 변화 가중치를 적용한다. 별도의 B6.5 좌우에서 두 모델의 유지, 경로 종료와 50 Hz 발행을 재확인했다. [선형 후보 YAML](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_linear_kiapi_medium_candidate.yaml) · [Pacejka 후보 YAML](../../../base_ws/src/control/mpc_lateral_controller/config/ioniq5_pacejka_kiapi_medium_candidate.yaml) · [B6.5 재검증](27-kiapi-limit-maneuver-results.md#혼합-감속-미리보기를-켠-r09)
 
 이 결과는 좌우 B6 정상 선회의 페이즈 5 튜닝 기록이다. 페이즈 6은 동결한 참조·초기조건·종방향 PI에서 새 좌우 및 한계 기동 주행을 사용하고 `|ay| 6.0–8.0 m/s²`, `ax −6.0–+4.0 m/s²`의 실제 도달 구간과 제어기 성능을 확인한다. [페이즈 5·6 시험과 종료 기준](25-pacejka-lateral-mpc-phase-plan.md)
 
